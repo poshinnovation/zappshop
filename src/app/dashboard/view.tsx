@@ -73,7 +73,7 @@ export default function Overview() {
                     initial={{ height: 0 }}
                     animate={{ height: `${Math.max(2, (d.total / max) * 100)}%` }}
                     transition={{ delay: i * 0.06, type: "spring", stiffness: 90, damping: 16 }}
-                    className={`w-full rounded-xl ${i === 6 ? "bg-brand shadow-lg shadow-zpink/30" : "bg-zpurple-soft/60 group-hover:bg-zpurple-soft"}`}
+                    className={`w-full rounded-xl ${i === 6 ? "bg-brand shadow-lg shadow-zpurple/30" : "bg-zpurple-soft/60 group-hover:bg-zpurple-soft"}`}
                   />
                 </div>
                 <span className="text-xs font-medium text-ink/50">{d.label}</span>
@@ -137,7 +137,7 @@ export default function Overview() {
               { href: "/dashboard/qr", icon: QrCode, t: "Print table QRs", d: "One per table or room" },
             ].map((a) => (
               <Link key={a.href} href={a.href} className="group flex items-center gap-3 rounded-2xl border border-ink/5 p-3 transition hover:-translate-y-0.5 hover:border-zpurple-soft hover:shadow-lg hover:shadow-zpurple/10">
-                <span className="grid size-10 place-items-center rounded-xl bg-brand text-white shadow-md shadow-zpink/30 transition group-hover:rotate-[-6deg]">
+                <span className="grid size-10 place-items-center rounded-xl bg-brand text-white shadow-md shadow-zpurple/30 transition group-hover:rotate-[-6deg]">
                   <a.icon className="size-5" />
                 </span>
                 <div className="flex-1">

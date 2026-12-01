@@ -21,9 +21,9 @@ export type DemoDB = {
 
 export function defaultDesign(name: string, overrides: Partial<StoreDesign> = {}): StoreDesign {
   return {
-    theme: "blush",
-    primary: "#f472b6",
-    accent: "#9333ea",
+    theme: "violet",
+    primary: "#9333ea",
+    accent: "#6d28d9",
     font: "sans",
     layout: "grid",
     showImages: true,

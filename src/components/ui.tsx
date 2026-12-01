@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 export function Logo({ className, light = false, href = "/" }: { className?: string; light?: boolean; href?: string }) {
   return (
     <Link href={href} className={cn("group inline-flex items-center gap-2 font-display text-xl font-bold tracking-tight", className)}>
-      <span className="relative grid size-9 place-items-center rounded-xl bg-brand shadow-lg shadow-zpink/30 transition-transform duration-300 group-hover:rotate-[-8deg] group-hover:scale-105">
+      <span className="relative grid size-9 place-items-center rounded-xl bg-brand shadow-lg shadow-zpurple/30 transition-transform duration-300 group-hover:rotate-[-8deg] group-hover:scale-105">
         <Zap className="size-5 fill-white text-white" />
       </span>
       <span className={light ? "text-white" : "text-ink"}>
@@ -26,7 +26,7 @@ export function Logo({ className, light = false, href = "/" }: { className?: str
 
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "dark" | "outline";
 const variants: Record<Variant, string> = {
-  primary: "bg-brand text-white shadow-lg shadow-zpurple/25 hover:shadow-xl hover:shadow-zpink/30 hover:brightness-110",
+  primary: "bg-brand text-white shadow-lg shadow-zpurple/25 hover:shadow-xl hover:shadow-zpurple/30 hover:brightness-110",
   secondary: "bg-zpink-50 text-zpurple hover:bg-zpurple-soft/40",
   ghost: "text-ink/70 hover:bg-mist hover:text-ink",
   danger: "bg-red-50 text-red-600 hover:bg-red-100",

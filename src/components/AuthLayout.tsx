@@ -7,9 +7,9 @@ import { Logo } from "@/components/ui";
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
     <main className="grid min-h-screen lg:grid-cols-2">
-      <div className="relative hidden overflow-hidden bg-ink lg:block">
-        <div className="absolute -left-20 top-10 size-96 rounded-full bg-zpink/40 blur-3xl" />
-        <div className="absolute -bottom-20 right-0 size-[28rem] rounded-full bg-zpurple/40 blur-3xl" />
+      <div className="relative hidden overflow-hidden bg-night lg:block">
+        <div className="absolute -left-20 top-10 size-96 rounded-full bg-zpurple/50 blur-3xl" />
+        <div className="absolute -bottom-20 right-0 size-[28rem] rounded-full bg-zpurple-deep/50 blur-3xl" />
         <div className="grid-bg absolute inset-0 opacity-30" />
         <div className="relative flex h-full flex-col justify-between p-12">
           <Logo light />
@@ -22,12 +22,12 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
                 transition={{ delay: 0.2 + i * 0.15, type: "spring", stiffness: 90 }}
                 className="glass mb-4 w-80 rounded-2xl px-5 py-4 text-sm font-semibold text-ink shadow-2xl"
               >
-                <span className="mr-2 inline-block size-2 rounded-full bg-zpink" />
+                <span className="mr-2 neon-dot inline-block size-2 rounded-full" />
                 {t}
               </motion.div>
             ))}
             <h2 className="mt-10 max-w-md font-display text-4xl font-bold leading-tight text-white">
-              Menus, orders and bills — <span className="text-gradient">all in one zap.</span>
+              Menus, orders and bills — <span className="text-gradient-light">all in one zap.</span>
             </h2>
           </div>
           <p className="text-sm text-white/40">© ZappShop</p>

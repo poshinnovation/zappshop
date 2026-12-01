@@ -30,12 +30,15 @@ export function StoreSite({
   items,
   tableLabel = null,
   preview = false,
+  demo = false,
 }: {
   store: Store;
   categories: Category[];
   items: Item[];
   tableLabel?: string | null;
   preview?: boolean;
+  /** Sample store on the marketing site: orders are simulated, nothing is saved. */
+  demo?: boolean;
 }) {
   const d = store.design;
   const t = THEMES[d.theme] ?? THEMES.blush;
@@ -78,6 +81,12 @@ export function StoreSite({
     setPlacing(true);
     setError("");
     try {
+      if (demo) {
+        await new Promise((r) => setTimeout(r, 700));
+        setPlaced(100 + Math.floor(Math.random() * 900));
+        setCart([]);
+        return;
+      }
       const n = await placeOrder({ storeId: store.id, tableLabel, customerName: form.name, customerPhone: form.phone, note: form.note, lines: cart });
       setPlaced(n);
       setCart([]);

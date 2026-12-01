@@ -58,7 +58,7 @@ export function Shell({
                 active ? (dark ? "text-white" : "text-white") : dark ? "text-white/60 hover:bg-white/5 hover:text-white" : "text-ink/60 hover:bg-mist hover:text-ink",
               )}
             >
-              {active && <motion.span layoutId={`nav-${badge}`} className="absolute inset-0 rounded-xl bg-brand shadow-lg shadow-zpink/30" transition={{ type: "spring", stiffness: 400, damping: 32 }} />}
+              {active && <motion.span layoutId={`nav-${badge}`} className="absolute inset-0 rounded-xl bg-brand shadow-lg shadow-zpurple/30" transition={{ type: "spring", stiffness: 400, damping: 32 }} />}
               <n.icon className="relative size-[18px]" />
               <span className="relative">{n.label}</span>
             </Link>
