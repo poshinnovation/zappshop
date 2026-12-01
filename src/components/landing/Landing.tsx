@@ -37,6 +37,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Logo } from "@/components/ui";
 import { cn, PLANS } from "@/lib/utils";
+import { FAQS } from "./content";
 
 const Scene3D = dynamic(() => import("./Scene3D"), { ssr: false });
 
@@ -336,9 +337,12 @@ function Hero() {
       <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-6 pb-24 lg:grid-cols-[1.15fr_1fr]">
         <motion.div style={{ y: yText, opacity }}>
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-            <Eyebrow>QR menus · Billing · Websites</Eyebrow>
+            <h1 className="inline-flex items-center gap-2 rounded-full border border-zpurple-soft/20 bg-white/[0.04] px-3.5 py-1.5 text-xs font-semibold text-zpurple-soft sm:text-sm">
+              <span className="neon-dot size-1.5 shrink-0 rounded-full" />
+              QR Menu, Ordering &amp; Billing Software for Every Shop in India
+            </h1>
           </motion.div>
-          <h1 className="mt-7 font-display text-5xl font-bold leading-[1.02] tracking-tight sm:text-6xl lg:text-7xl">
+          <p className="mt-7 font-display text-5xl font-bold leading-[1.02] tracking-tight sm:text-6xl lg:text-7xl">
             <motion.span initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1, duration: 0.8, ease: EASE }} className="block">
               Run your
             </motion.span>
@@ -350,9 +354,9 @@ function Hero() {
             <motion.span initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25, duration: 0.8, ease: EASE }} className="block">
               at the speed of a <span className="neon-pink animate-flicker">zap.</span>
             </motion.span>
-          </h1>
+          </p>
           <motion.p initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }} className="mt-6 max-w-xl text-lg leading-relaxed text-white/60">
-            Create a QR menu in minutes, take orders straight from tables, print bills in one tap and launch your own store website. Built for every kind of shop.
+            Make a free QR code menu in minutes, take orders straight from tables, create GST bills in one tap and launch your own store website — for restaurants, cafés, hotels, kirana and retail shops.
           </motion.p>
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.55 }} className="mt-9 flex flex-wrap gap-3">
             <Magnetic>
@@ -806,14 +810,77 @@ function Pricing() {
 /* FAQ                                                                 */
 /* ------------------------------------------------------------------ */
 
-function FAQ() {
-  const faqs = [
-    ["Do my customers need to install an app?", "No. Guests just scan the QR with their phone camera and the menu opens in the browser."],
-    ["Can I make bills without adding products?", "Yes. Quick Bill lets you type any item and price on the spot — perfect for small shops and services."],
-    ["Does it work for shops that aren’t restaurants?", "Absolutely. Retail, grocery, salons, pharmacies and more — pick your business type and ZappShop adapts."],
-    ["Can I use my own domain?", "Every store gets a free link like yourstore.zappshop.com. Custom domains are available on the Pro plan."],
-    ["Is my data safe?", "Each store’s data is isolated with database row-level security, and payments go through trusted gateways."],
+/* ------------------------------------------------------------------ */
+/* SEO content: plain-language explanation using the words people search */
+/* ------------------------------------------------------------------ */
+
+function SeoContent() {
+  const blocks = [
+    {
+      h: "Free QR code menu for restaurants & cafés",
+      p: "Replace printed menu cards with a digital menu card your guests open by scanning a QR code. Update prices, mark dishes sold out and add photos any time — the QR code never changes. Guests can scan and order from the table, and orders reach your kitchen instantly.",
+    },
+    {
+      h: "Billing software for shops & kirana stores",
+      p: "Quick Bill is simple billing software for small shops: type any item, add GST, take cash, UPI or card, then print a receipt or send the bill on WhatsApp. No product list needed — or add your catalogue for even faster billing.",
+    },
+    {
+      h: "Room-service QR codes for hotels",
+      p: "Put a QR code in every room. Guests browse your room-service menu and order from their phone, and every order shows up on your live order screen with the room number filled in.",
+    },
+    {
+      h: "Store website builder for every business",
+      p: "Every ZappShop store gets its own mobile-friendly website with your menu or products, photos, opening hours, location and contact — designed in minutes with themes, colours and a live preview.",
+    },
   ];
+  const steps = [
+    "Sign up free and choose your business type.",
+    "Add categories, items, prices and photos.",
+    "Pick a theme for your digital menu and store website.",
+    "Add your tables or rooms and print the QR codes.",
+  ];
+  return (
+    <section id="qr-menu-billing-software" className="relative bg-night px-6 pb-28 text-white">
+      <div className="mx-auto max-w-6xl">
+        <Reveal className="mx-auto max-w-3xl text-center">
+          <Eyebrow>Why ZappShop</Eyebrow>
+          <h2 className="mt-6 font-display text-3xl font-bold tracking-tight sm:text-4xl">
+            The all-in-one <span className="text-gradient-light">QR menu, ordering and billing software</span> for Indian businesses
+          </h2>
+          <p className="mt-4 text-white/55">
+            ZappShop brings together a QR code menu, table ordering system, GST billing software and a store website builder — so restaurants, cafés, hotels, kirana stores, retail shops and salons can run everything from one simple dashboard.
+          </p>
+        </Reveal>
+        <div className="mt-14 grid gap-5 md:grid-cols-2">
+          {blocks.map((b, i) => (
+            <Reveal key={b.h} delay={(i % 2) * 0.1}>
+              <article className="h-full rounded-3xl border border-white/[0.07] bg-white/[0.03] p-7 transition hover:border-zpurple-soft/30">
+                <h3 className="font-display text-xl font-bold">{b.h}</h3>
+                <p className="mt-3 leading-relaxed text-white/60">{b.p}</p>
+              </article>
+            </Reveal>
+          ))}
+        </div>
+        <Reveal className="mt-5">
+          <article className="rounded-3xl border border-zpurple-soft/20 bg-gradient-to-br from-zpurple-deep/30 to-transparent p-7 sm:p-9">
+            <h3 className="font-display text-2xl font-bold">How to make a QR code menu for your restaurant</h3>
+            <ol className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {steps.map((s, i) => (
+                <li key={s} className="flex gap-3">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold shadow-[0_0_14px_rgba(147,51,234,0.6)]">{i + 1}</span>
+                  <span className="text-white/70">{s}</span>
+                </li>
+              ))}
+            </ol>
+          </article>
+        </Reveal>
+      </div>
+    </section>
+  );
+}
+
+function FAQ() {
+  const faqs = FAQS;
   const [open, setOpen] = useState<number | null>(0);
   return (
     <section id="faq" className="scroll-mt-24 bg-night px-6 pb-28 text-white">
@@ -913,6 +980,7 @@ export default function Landing() {
       <Stats />
       <Pricing />
       <FAQ />
+      <SeoContent />
       <CTA />
       <Footer />
     </main>

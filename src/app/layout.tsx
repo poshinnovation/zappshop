@@ -1,6 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans, Playfair_Display, Space_Grotesk } from "next/font/google";
 import { Toaster } from "@/components/ui";
+import { KEYWORDS, SITE } from "@/lib/site";
 import "./globals.css";
 
 const jakarta = Plus_Jakarta_Sans({ variable: "--font-jakarta", subsets: ["latin"] });
@@ -8,14 +9,51 @@ const playfair = Playfair_Display({ variable: "--font-playfair", subsets: ["lati
 const grotesk = Space_Grotesk({ variable: "--font-grotesk", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "ZappShop — QR menus, billing & store management for every shop",
-  description:
-    "Create QR menus, take table orders, make bills in seconds and launch your store website. One dashboard for restaurants, hotels, retail and every kind of shop.",
+  metadataBase: new URL(SITE.url),
+  title: { default: SITE.title, template: `%s | ${SITE.name}` },
+  description: SITE.description,
+  keywords: KEYWORDS,
+  applicationName: SITE.name,
+  category: "business",
+  authors: [{ name: SITE.name, url: SITE.url }],
+  creator: SITE.name,
+  publisher: SITE.name,
+  alternates: { canonical: "/" },
+  openGraph: {
+    type: "website",
+    locale: SITE.locale,
+    url: SITE.url,
+    siteName: SITE.name,
+    title: SITE.title,
+    description: SITE.description,
+  },
+  twitter: {
+    card: "summary_large_image",
+    site: SITE.twitter,
+    title: SITE.title,
+    description: SITE.description,
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
+  },
+  // Paste the code from Google Search Console → "HTML tag" method into this env variable.
+  verification: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+    ? { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }
+    : undefined,
+  formatDetection: { telephone: false },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0b0716",
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${jakarta.variable} ${playfair.variable} ${grotesk.variable} h-full`}>
+    <html lang="en-IN" className={`${jakarta.variable} ${playfair.variable} ${grotesk.variable} h-full`}>
       <body className="min-h-full flex flex-col">
         {children}
         <Toaster />
