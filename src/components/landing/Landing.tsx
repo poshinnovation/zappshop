@@ -39,6 +39,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Logo } from "@/components/ui";
 import { cn, PLANS } from "@/lib/utils";
 import { OFFER, offerPrice, useOffer } from "@/lib/offer";
+import { LEGAL_PAGES } from "@/lib/legal";
 import { FAQS } from "./content";
 import { BoxTimer, OfferBar } from "./Offer";
 
@@ -995,6 +996,11 @@ function Footer() {
         </div>
         <p className="text-sm text-white/35">© ZappShop. Made in India · Photos: Unsplash</p>
       </div>
+      <nav className="mx-auto mt-8 flex max-w-6xl flex-wrap justify-center gap-x-6 gap-y-2 border-t border-white/5 pt-6 text-xs text-white/40" aria-label="Legal">
+        {LEGAL_PAGES.map((p) => (
+          <Link key={p.href} href={p.href} className="hover:text-zpurple-soft">{p.title}</Link>
+        ))}
+      </nav>
     </footer>
   );
 }
