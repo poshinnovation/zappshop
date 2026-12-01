@@ -178,10 +178,12 @@ end $$;
 grant execute on function public.place_order(uuid, text, text, text, text, jsonb) to anon, authenticated;
 
 -- Owners can't change their own role/status, plan, or store status — only a super admin can.
+-- auth.uid() is null for changes made directly in the Supabase dashboard (SQL Editor),
+-- which only the project owner can reach, so those are allowed.
 create or replace function public.protect_profile()
 returns trigger language plpgsql as $$
 begin
-  if not public.is_super_admin() and (new.role <> old.role or new.status <> old.status) then
+  if auth.uid() is not null and not public.is_super_admin() and (new.role <> old.role or new.status <> old.status) then
     raise exception 'Not allowed';
   end if;
   return new;
@@ -193,11 +195,12 @@ create trigger profiles_protect before update on public.profiles
 create or replace function public.protect_store()
 returns trigger language plpgsql as $$
 begin
+  if auth.uid() is null or public.is_super_admin() then
+    return new;
+  end if;
   if tg_op = 'INSERT' then
-    if not public.is_super_admin() then
-      new.plan := 'free'; new.plan_expires_at := null; new.status := 'active';
-    end if;
-  elsif not public.is_super_admin() and (new.plan <> old.plan or new.status <> old.status
+    new.plan := 'free'; new.plan_expires_at := null; new.status := 'active';
+  elsif (new.plan <> old.plan or new.status <> old.status
         or new.plan_expires_at is distinct from old.plan_expires_at or new.owner_id <> old.owner_id) then
     raise exception 'Not allowed';
   end if;
