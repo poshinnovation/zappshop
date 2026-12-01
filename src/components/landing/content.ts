@@ -6,7 +6,7 @@ export const FAQS: [string, string][] = [
   ],
   [
     "Is the QR code menu really free?",
-    "Yes. The Free plan includes a QR menu, Quick Bill, your store website, up to 30 menu items and 3 table QR codes. Paid plans start at ₹299/month when you need more items, tables and live order screens.",
+    "Yes. The Free plan includes a QR menu, Quick Bill, your store website, up to 30 menu items and 3 table QR codes. Paid plans start at ₹999/month when you need more items, tables and live order screens.",
   ],
   [
     "Do my customers need to install an app to scan the menu?",

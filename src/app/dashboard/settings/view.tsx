@@ -6,10 +6,12 @@ import { useStore } from "@/components/portal/StoreContext";
 import { Badge, Button, Card, errMsg, Field, Input, PageHeader, Select, toast } from "@/components/ui";
 import { updateStore } from "@/lib/api";
 import type { BusinessType, PlanId } from "@/lib/types";
+import { OFFER, offerPrice, useOffer } from "@/lib/offer";
 import { BUSINESS_TYPES, cn, PLANS } from "@/lib/utils";
 
 export default function SettingsPage() {
   const { store, refreshStore } = useStore();
+  const offer = useOffer();
   const [f, setF] = useState({ name: store.name, slug: store.slug, phone: store.phone, address: store.address, tax_rate: String(store.tax_rate), upi_id: store.upi_id, business_type: store.business_type });
   const [saving, setSaving] = useState(false);
 
@@ -68,7 +70,16 @@ export default function SettingsPage() {
               <div key={id} className={cn("rounded-2xl border p-4", store.plan === id ? "border-zpurple bg-zpink-50/60" : "border-ink/10")}>
                 <div className="flex items-center justify-between">
                   <p className="font-bold">{PLANS[id].name}</p>
-                  <p className="font-display font-bold">₹{PLANS[id].price}<span className="text-xs font-medium text-ink/45">/mo</span></p>
+                  {offer.active && PLANS[id].price > 0 ? (
+                    <p className="text-right font-display font-bold">
+                      <span className="mr-1.5 text-xs font-semibold text-ink/40 line-through">₹{PLANS[id].price.toLocaleString("en-IN")}</span>
+                      <span className="text-zpurple">₹{offerPrice(PLANS[id].price).toLocaleString("en-IN")}</span>
+                      <span className="text-xs font-medium text-ink/45">/mo</span>
+                      <span className="ml-1.5 rounded-full bg-zpink px-1.5 py-0.5 text-[10px] font-extrabold text-white">{OFFER.percent}% OFF</span>
+                    </p>
+                  ) : (
+                    <p className="font-display font-bold">₹{PLANS[id].price.toLocaleString("en-IN")}<span className="text-xs font-medium text-ink/45">/mo</span></p>
+                  )}
                 </div>
                 <ul className="mt-2 space-y-1">
                   {PLANS[id].features.slice(0, 3).map((x) => (

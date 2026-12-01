@@ -17,6 +17,7 @@ import {
   Bell,
   Check,
   ChevronDown,
+  Flame,
   Globe,
   LayoutDashboard,
   Menu as MenuIcon,
@@ -37,7 +38,9 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Logo } from "@/components/ui";
 import { cn, PLANS } from "@/lib/utils";
+import { OFFER, offerPrice, useOffer } from "@/lib/offer";
 import { FAQS } from "./content";
+import { BoxTimer, OfferBar } from "./Offer";
 
 const Scene3D = dynamic(() => import("./Scene3D"), { ssr: false });
 
@@ -165,7 +168,7 @@ function Eyebrow({ children }: { children: ReactNode }) {
 /* Navbar                                                              */
 /* ------------------------------------------------------------------ */
 
-function Navbar() {
+function Navbar({ offset = false }: { offset?: boolean }) {
   const [open, setOpen] = useState(false);
   const { scrollY } = useScroll();
   const [scrolled, setScrolled] = useState(false);
@@ -178,7 +181,7 @@ function Navbar() {
     ["FAQ", "#faq"],
   ];
   return (
-    <motion.header initial={{ y: -80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.8, ease: EASE }} className="fixed inset-x-0 top-0 z-40 px-4 pt-4">
+    <motion.header initial={{ y: -80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.8, ease: EASE }} className={cn("fixed inset-x-0 z-40 px-4 pt-4", offset ? "top-10" : "top-0")}>
       <nav className={cn("mx-auto flex max-w-6xl items-center justify-between rounded-2xl px-4 py-2.5 transition-all duration-500", scrolled ? "glass-dark shadow-2xl shadow-black/40" : "border border-transparent")}>
         <Logo light />
         <div className="hidden items-center gap-1 md:flex">
@@ -321,7 +324,7 @@ function Hero() {
         mx.set(e.clientX / window.innerWidth - 0.5);
         my.set(e.clientY / window.innerHeight - 0.5);
       }}
-      className="relative min-h-[100svh] overflow-hidden bg-night pt-28 text-white"
+      className="relative min-h-[100svh] overflow-hidden bg-night pt-36 text-white"
     >
       {/* Aurora */}
       <motion.div animate={{ x: [0, 80, -40, 0], y: [0, -40, 30, 0], scale: [1, 1.15, 0.95, 1] }} transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }} className="absolute -left-40 top-0 size-[640px] rounded-full bg-zpurple-deep/40 blur-[120px]" />
@@ -347,7 +350,7 @@ function Hero() {
               Run your
             </motion.span>
             <span className="relative block h-[1.1em] overflow-hidden">
-              <motion.span key={w} initial={{ y: "100%", opacity: 0 }} animate={{ y: "0%", opacity: 1 }} transition={{ type: "spring", stiffness: 140, damping: 18 }} className="neon-text absolute left-0 whitespace-nowrap">
+              <motion.span key={w} initial={{ y: "45%", opacity: 0 }} animate={{ y: "0%", opacity: 1 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }} className="neon-text absolute left-0 whitespace-nowrap">
                 {words[w]}
               </motion.span>
             </span>
@@ -380,7 +383,7 @@ function Hero() {
         </motion.div>
 
         <motion.div style={{ y: yPhone }} className="relative h-[580px] [perspective:1200px]">
-          <motion.div style={{ y: yScene }} className="absolute -left-8 -right-32 -inset-y-12 hidden lg:block">
+          <motion.div style={{ y: yScene }} className="absolute -left-10 -right-20 -inset-y-12 hidden [mask-image:radial-gradient(ellipse_at_center,black_55%,transparent_78%)] lg:block">
             <Scene3D />
           </motion.div>
           <motion.div style={{ rotateX: rotX, rotateY: rotY, transformStyle: "preserve-3d" }} initial={{ opacity: 0, y: 80, rotateZ: -6 }} animate={{ opacity: 1, y: 0, rotateZ: 0 }} transition={{ delay: 0.35, duration: 1.1, ease: EASE }} className="relative mx-auto mt-2 w-fit">
@@ -744,9 +747,10 @@ function Stats() {
 /* Pricing                                                             */
 /* ------------------------------------------------------------------ */
 
-function Pricing() {
+function Pricing({ offer }: { offer: ReturnType<typeof useOffer> }) {
   const [yearly, setYearly] = useState(false);
   const ids = ["free", "starter", "pro"] as const;
+  const on = offer.active;
   return (
     <section id="pricing" className="relative scroll-mt-24 overflow-hidden bg-night px-6 py-28 text-white">
       <div className="absolute inset-x-0 top-24 mx-auto h-96 max-w-4xl rounded-full bg-zpurple/25 blur-[140px]" />
@@ -763,26 +767,59 @@ function Pricing() {
             </button>
           ))}
         </div>
+        {on && (
+          <Reveal className="mt-10">
+            <div className="relative overflow-hidden rounded-3xl border border-zpink/30 bg-gradient-to-br from-zpurple-deep/40 via-night-2 to-zpurple/30 px-5 py-6 shadow-[0_0_40px_-10px_rgba(244,114,182,0.5)]">
+              <p className="flex items-center justify-center gap-2 text-sm font-semibold uppercase tracking-[0.2em] text-zpurple-soft">
+                <Flame className="size-4 fill-zpink text-zpink" /> {OFFER.label}
+              </p>
+              <p className="mt-2 font-display text-4xl font-extrabold sm:text-5xl">
+                <span className="neon-pink">{OFFER.percent}% OFF</span> <span className="text-white">all paid plans</span>
+              </p>
+              <p className="mb-5 mt-2 text-sm text-white/60">Offer ends 8 December, 11:59 PM IST. Prices go back to normal after that.</p>
+              <BoxTimer left={offer.left} />
+            </div>
+          </Reveal>
+        )}
       </div>
       <div className="relative mx-auto mt-14 grid max-w-5xl gap-6 md:grid-cols-3">
         {ids.map((id, i) => {
           const p = PLANS[id];
           const featured = id === "starter";
-          const price = yearly ? p.price * 10 : p.price;
+          const full = yearly ? p.price * 10 : p.price;
+          const discounted = on && p.price > 0;
+          const price = discounted ? offerPrice(full) : full;
           return (
             <Reveal key={id} delay={i * 0.1}>
               <TiltCard className={cn("h-full rounded-[2rem]", featured && "neon-border")}>
                 <div className={cn("flex h-full flex-col rounded-[2rem] p-8", featured ? "bg-night-2" : "border border-white/10 bg-white/[0.03]")}>
                   <div className="flex items-center justify-between">
                     <h3 className="font-display text-xl font-bold">{p.name}</h3>
-                    {featured && <span className="rounded-full bg-brand px-3 py-1 text-xs font-bold shadow-[0_0_16px_rgba(147,51,234,0.7)]">Most popular</span>}
+                    <div className="flex gap-1.5">
+                      {discounted && (
+                        <motion.span animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.8 }} className="rounded-full bg-zpink px-2.5 py-1 text-xs font-extrabold text-night shadow-[0_0_16px_rgba(244,114,182,0.8)]">
+                          {OFFER.percent}% OFF
+                        </motion.span>
+                      )}
+                      {featured && <span className="rounded-full bg-brand px-3 py-1 text-xs font-bold shadow-[0_0_16px_rgba(147,51,234,0.7)]">Most popular</span>}
+                    </div>
                   </div>
-                  <p className="mt-6 font-display text-5xl font-bold">
-                    <motion.span key={price} initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="inline-block">
+                  {discounted ? (
+                    <p className="mt-5 text-lg font-semibold text-white/40 line-through decoration-zpink decoration-2">₹{full.toLocaleString("en-IN")}</p>
+                  ) : (
+                    <p className="mt-5 text-lg">&nbsp;</p>
+                  )}
+                  <p className="font-display text-5xl font-extrabold">
+                    <motion.span key={price} initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className={cn("inline-block", discounted && "neon-text")}>
                       ₹{price.toLocaleString("en-IN")}
                     </motion.span>
                     <span className="ml-1 text-base font-medium text-white/45">/{yearly ? "year" : "month"}</span>
                   </p>
+                  {discounted && (
+                    <p className="mt-2 text-sm font-bold text-zpink-soft">
+                      You save ₹{(full - price).toLocaleString("en-IN")} {yearly ? "a year" : "a month"}
+                    </p>
+                  )}
                   <ul className="mt-8 flex-1 space-y-3">
                     {p.features.map((f) => (
                       <li key={f} className="flex items-start gap-2.5 text-sm">
@@ -794,7 +831,7 @@ function Pricing() {
                     ))}
                   </ul>
                   <Link href="/signup" className={cn("mt-8 rounded-2xl py-3.5 text-center font-semibold transition hover:-translate-y-0.5", featured ? "bg-brand shadow-[0_0_24px_rgba(147,51,234,0.6)]" : "border border-white/15 bg-white/[0.04] hover:border-zpurple-soft/40")}>
-                    {id === "free" ? "Start free" : `Choose ${p.name}`}
+                    {id === "free" ? "Start free" : discounted ? `Get ${OFFER.percent}% off ${p.name}` : `Choose ${p.name}`}
                   </Link>
                 </div>
               </TiltCard>
@@ -967,10 +1004,12 @@ function Footer() {
 export default function Landing() {
   const { scrollYProgress } = useScroll();
   const progress = useSpring(scrollYProgress, { stiffness: 120, damping: 24 });
+  const offer = useOffer();
   return (
     <main className="relative overflow-x-clip bg-night">
-      <motion.div style={{ scaleX: progress }} className="fixed inset-x-0 top-0 z-50 h-[3px] origin-left bg-gradient-to-r from-zpurple-deep via-zpurple-mid to-zpink shadow-[0_0_12px_rgba(168,85,247,0.9)]" />
-      <Navbar />
+      {offer.active && <OfferBar left={offer.left} />}
+      <motion.div style={{ scaleX: progress }} className={cn("fixed inset-x-0 z-50 h-[3px] origin-left bg-gradient-to-r from-zpurple-deep via-zpurple-mid to-zpink shadow-[0_0_12px_rgba(168,85,247,0.9)]", offer.active ? "top-10" : "top-0")} />
+      <Navbar offset={offer.active} />
       <Hero />
       <PhotoMarquee />
       <ScanStory />
@@ -978,7 +1017,7 @@ export default function Landing() {
       <HowItWorks />
       <Shops />
       <Stats />
-      <Pricing />
+      <Pricing offer={offer} />
       <FAQ />
       <SeoContent />
       <CTA />

@@ -64,7 +64,7 @@ export default function Scene3D() {
       <Rig>
         {/* Glowing purple core behind the phone */}
         <Float speed={1.4} rotationIntensity={0.5} floatIntensity={0.8}>
-          <mesh position={[0.4, 0.3, -2.8]} scale={2.1}>
+          <mesh position={[0.3, 0.2, -2.8]} scale={1.75}>
             <icosahedronGeometry args={[1, 24]} />
             <MeshDistortMaterial color="#6d28d9" emissive="#4c1d95" emissiveIntensity={0.6} distort={0.4} speed={1.6} roughness={0.2} metalness={0.3} />
           </mesh>
@@ -79,7 +79,7 @@ export default function Scene3D() {
           </group>
         </Float>
         <Float speed={1.6} rotationIntensity={0.8} floatIntensity={1}>
-          <group position={[2.4, 1.6, -1]}>
+          <group position={[1.85, 1.85, -1]} scale={0.8}>
             <Spinner speed={0.25}>
               <icosahedronGeometry args={[0.55, 1]} />
               <meshBasicMaterial color="#a855f7" wireframe toneMapped={false} />
@@ -87,19 +87,13 @@ export default function Scene3D() {
           </group>
         </Float>
         <Float speed={1.4} rotationIntensity={0.5} floatIntensity={0.9}>
-          <group position={[1.6, -1.2, 0.4]} rotation={[-0.15, -0.5, -0.1]} scale={0.55}>
+          <group position={[1.45, -1.05, 0.4]} rotation={[-0.15, -0.5, -0.1]} scale={0.5}>
             <QrCard />
           </group>
         </Float>
-        <Float speed={2.6} rotationIntensity={2} floatIntensity={2}>
-          <mesh position={[-1.6, -2.0, 0.3]}>
-            <octahedronGeometry args={[0.34]} />
-            <meshPhysicalMaterial color="#d8b4fe" emissive="#9333ea" emissiveIntensity={0.5} roughness={0.1} clearcoat={1} />
-          </mesh>
-        </Float>
         {/* One small neon-pink accent */}
         <Float speed={3} rotationIntensity={1} floatIntensity={2.2}>
-          <mesh position={[2.6, -2.1, 0.2]}>
+          <mesh position={[2.0, -2.0, 0.2]}>
             <sphereGeometry args={[0.12, 32, 32]} />
             <meshBasicMaterial color="#f472b6" toneMapped={false} />
           </mesh>

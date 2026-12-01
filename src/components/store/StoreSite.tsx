@@ -5,7 +5,7 @@ import { CheckCircle2, Clock, Loader2, MapPin, Minus, Phone, Plus, ShoppingBag, 
 import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { placeOrder } from "@/lib/api";
 import type { Category, Item, Line, SectionId, Store, ThemeId } from "@/lib/types";
-import { cn, inr, totals } from "@/lib/utils";
+import { cn, inr, spotFor, totals } from "@/lib/utils";
 import { itemEmoji } from "./emoji";
 
 const THEMES: Record<ThemeId, { bg: string; surface: string; text: string; muted: string; border: string; dark: boolean }> = {
@@ -124,7 +124,7 @@ export function StoreSite({
             ) : (
               <span className="mb-4 grid size-16 place-items-center rounded-2xl bg-white/20 text-2xl font-bold backdrop-blur ring-1 ring-white/40">{store.name[0]}</span>
             )}
-            {tableLabel && <span className="mb-3 inline-block rounded-full bg-white/25 px-3 py-1 text-xs font-bold backdrop-blur">📍 Table {tableLabel}</span>}
+            {tableLabel && <span className="mb-3 inline-block rounded-full bg-white/25 px-3 py-1 text-xs font-bold backdrop-blur">📍 {spotFor(store.business_type).Noun} {tableLabel}</span>}
             <h1 className={cn("text-4xl font-bold leading-tight drop-shadow sm:text-5xl", FONT[d.font])}>{d.heroTitle || store.name}</h1>
             <p className="mt-2 max-w-xl text-white/90">{d.heroSubtitle}</p>
           </div>
@@ -296,7 +296,7 @@ export function StoreSite({
                 </div>
               ) : (
                 <>
-                  <h3 className={cn("text-xl font-bold", FONT[d.font])}>Your order{tableLabel ? ` · Table ${tableLabel}` : ""}</h3>
+                  <h3 className={cn("text-xl font-bold", FONT[d.font])}>Your order{tableLabel ? ` · ${spotFor(store.business_type).Noun} ${tableLabel}` : ""}</h3>
                   <div className="mt-4 space-y-2">
                     {cart.map((l) => (
                       <div key={l.item_id} className="flex items-center justify-between text-sm">

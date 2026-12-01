@@ -60,19 +60,28 @@ export const PLANS: Record<
   },
   starter: {
     name: "Starter",
-    price: 299,
+    price: 999,
     items: 200,
     tables: 20,
     features: ["Everything in Free", "200 menu items", "20 QR tables", "Live order screen", "WhatsApp bills"],
   },
   pro: {
     name: "Pro",
-    price: 799,
+    price: 1499,
     items: Infinity,
     tables: Infinity,
     features: ["Everything in Starter", "Unlimited items & tables", "Staff accounts", "Advanced reports", "Custom domain"],
   },
 };
+
+/** What a QR "spot" is called for each business: table, room, chair or counter. */
+export function spotFor(type: string) {
+  if (type === "hotel") return { noun: "room", Noun: "Room", prefix: "R", example: "101" };
+  if (type === "salon") return { noun: "chair", Noun: "Chair", prefix: "C", example: "C3" };
+  if (type === "retail" || type === "grocery" || type === "pharmacy" || type === "other")
+    return { noun: "counter", Noun: "Counter", prefix: "", example: "2" };
+  return { noun: "table", Noun: "Table", prefix: "T", example: "T7" };
+}
 
 export const BUSINESS_TYPES: { id: string; label: string; emoji: string }[] = [
   { id: "restaurant", label: "Restaurant", emoji: "🍽️" },

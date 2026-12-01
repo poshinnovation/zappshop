@@ -8,7 +8,7 @@ import { Badge, Button, Card, EmptyState, errMsg, PageHeader, toast } from "@/co
 import { createInvoice, listOrders, setOrderStatus } from "@/lib/api";
 import { useAsync, useLive } from "@/lib/hooks";
 import type { Order, OrderStatus } from "@/lib/types";
-import { cn, inr, timeAgo } from "@/lib/utils";
+import { cn, inr, spotFor, timeAgo } from "@/lib/utils";
 
 const COLUMNS: { id: OrderStatus; title: string; icon: typeof Clock; next?: OrderStatus; action?: string; tone: string }[] = [
   { id: "new", title: "New", icon: Flame, next: "preparing", action: "Start preparing", tone: "from-zpink to-pink-500" },
@@ -107,7 +107,7 @@ export default function OrdersPage() {
                             <div>
                               <p className="font-display text-lg font-bold">#{o.number}</p>
                               <p className="text-xs text-ink/50">
-                                {o.table_label ? `Table ${o.table_label}` : "Counter"} · {timeAgo(o.created_at)}
+                                {o.table_label ? `${spotFor(store.business_type).Noun} ${o.table_label}` : "Counter"} · {timeAgo(o.created_at)}
                               </p>
                             </div>
                             {col.id !== "served" && (
