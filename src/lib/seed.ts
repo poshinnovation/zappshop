@@ -128,7 +128,7 @@ export function buildSeed(): DemoDB {
   const order = (n: number, table: string, lines: ReturnType<typeof line>[], status: Order["status"], at: string, name = "Guest"): Order => {
     const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
     const tax = Math.round(subtotal * 5) / 100;
-    return { id: `o${n}`, store_id: "s-chai", number: n, table_label: table, customer_name: name, customer_phone: "", note: "", lines, subtotal, tax, total: subtotal + tax, status, created_at: at };
+    return { id: `o${n}`, store_id: "s-chai", number: n, table_label: table, customer_name: name, customer_phone: "", note: "", lines, subtotal, tax, total: subtotal + tax, status, payment_status: "unpaid", payment_mode: null, paid_at: null, created_at: at };
   };
 
   const orders: Order[] = [

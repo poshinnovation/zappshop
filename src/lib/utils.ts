@@ -83,6 +83,11 @@ export function spotFor(type: string) {
   return { noun: "table", Noun: "Table", prefix: "T", example: "T7" };
 }
 
+/** UPI payment link (opens GPay/PhonePe/Paytm on phones; also used for pay QR codes). */
+export function upiLink(upiId: string, payee: string, amount: number, note: string) {
+  return `upi://pay?pa=${encodeURIComponent(upiId.trim())}&pn=${encodeURIComponent(payee)}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(note)}`;
+}
+
 export const BUSINESS_TYPES: { id: string; label: string; emoji: string }[] = [
   { id: "restaurant", label: "Restaurant", emoji: "🍽️" },
   { id: "cafe", label: "Café", emoji: "☕" },

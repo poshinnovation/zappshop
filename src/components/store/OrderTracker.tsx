@@ -1,17 +1,20 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Check, ChefHat, CheckCheck, PartyPopper, Receipt, XCircle } from "lucide-react";
+import { BadgeCheck, Check, ChefHat, CheckCheck, Loader2, PartyPopper, Receipt, Smartphone, Wallet, XCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { trackOrders } from "@/lib/api";
+import { QrImage } from "@/components/QR";
+import { claimPaid, trackOrders } from "@/lib/api";
 import { playSound } from "@/lib/sound";
 import type { OrderStatus, Store, TrackedOrder } from "@/lib/types";
-import { cn, inr, spotFor } from "@/lib/utils";
+import { cn, inr, spotFor, upiLink } from "@/lib/utils";
 
 type Saved = { id: string; number: number; at: number };
 const DAY = 24 * 3600_000;
 const keyFor = (storeId: string) => `zappshop-my-orders-${storeId}`;
-const DONE: OrderStatus[] = ["served", "cancelled"];
+/** An order is finished once it is cancelled, or served AND paid (or the guest said they paid). */
+const isDone = (o: TrackedOrder) => o.status === "cancelled" || (o.status === "served" && o.payment_status !== "unpaid");
+const owes = (o: TrackedOrder) => o.status !== "cancelled" && o.payment_status === "unpaid";
 
 function readSaved(storeId: string): Saved[] {
   try {
@@ -52,7 +55,7 @@ export function useOrderTracker(store: Store, opts: { demo?: boolean; disabled?:
       // Show the "ready" banner in response to the status change.
       setReadyAlert(becameReady);
     }
-    if (!demo && orders.length && orders.every((o) => DONE.includes(o.status))) writeSaved(store.id, []);
+    if (!demo && orders.length && orders.every(isDone)) writeSaved(store.id, []);
   }, [orders, demo, store.id]);
 
   const refresh = useCallback(async () => {
@@ -89,7 +92,7 @@ export function useOrderTracker(store: Store, opts: { demo?: boolean; disabled?:
   const add = useCallback(
     (o: TrackedOrder) => {
       prev.current[o.id] = o.status;
-      setOrders((list) => (list.every((x) => DONE.includes(x.status)) ? [o] : [o, ...list]));
+      setOrders((list) => (list.every(isDone) ? [o] : [o, ...list]));
       if (demo) {
         // Sample store: walk the order through the kitchen so visitors see tracking work.
         (["preparing", "ready", "served"] as OrderStatus[]).forEach((status, i) => {
@@ -103,11 +106,24 @@ export function useOrderTracker(store: Store, opts: { demo?: boolean; disabled?:
   );
 
   /** Clear finished orders from the screen (after the guest has seen "All done"). */
-  const clearDone = useCallback(() => setOrders((list) => (list.every((x) => DONE.includes(x.status)) ? [] : list)), []);
+  const clearDone = useCallback(() => setOrders((list) => (list.every(isDone) ? [] : list)), []);
 
-  const active = orders.filter((o) => !DONE.includes(o.status));
+  /** Guest taps "I've paid" (UPI). The shop confirms it on its side. */
+  const claim = useCallback(async () => {
+    const ids = orders.filter(owes).map((o) => o.id);
+    if (!ids.length) return;
+    if (demo) {
+      setOrders((list) => list.map((o) => (ids.includes(o.id) ? { ...o, payment_status: "claimed" } : o)));
+      return;
+    }
+    await claimPaid(ids);
+    await refresh();
+  }, [orders, demo, refresh]);
+
+  const active = orders.filter((o) => !isDone(o));
   const allDone = orders.length > 0 && active.length === 0;
-  return { orders, active, allDone, add, clearDone, readyAlert, dismissReady: () => setReadyAlert(null) };
+  const due = orders.filter(owes).reduce((s, o) => s + o.total, 0);
+  return { orders, active, allDone, due, claim, add, clearDone, readyAlert, dismissReady: () => setReadyAlert(null) };
 }
 
 const STEPS: { id: OrderStatus; label: string; icon: typeof Check }[] = [
@@ -126,7 +142,7 @@ const STATUS_TEXT: Record<OrderStatus, string> = {
 
 type Theme = { surface: string; bg: string; text: string; muted: string; border: string };
 
-export function TrackerList({ store, orders, allDone, theme: t, primary, accent }: { store: Store; orders: TrackedOrder[]; allDone: boolean; theme: Theme; primary: string; accent: string }) {
+export function TrackerList({ store, orders, allDone, due, onClaim, theme: t, primary, accent }: { store: Store; orders: TrackedOrder[]; allDone: boolean; due: number; onClaim: () => Promise<void>; theme: Theme; primary: string; accent: string }) {
   const gradient = `linear-gradient(120deg, ${primary}, ${accent})`;
   const noun = spotFor(store.business_type).Noun;
   const billed = orders.filter((o) => o.status !== "cancelled");
@@ -206,11 +222,79 @@ export function TrackerList({ store, orders, allDone, theme: t, primary, accent 
           );
         })}
       </div>
+      {due > 0 && <PayBox store={store} due={due} served={orders.some((o) => owes(o) && o.status === "served")} onClaim={onClaim} theme={t} gradient={gradient} />}
+      {orders.some((o) => o.payment_status === "claimed" && o.status !== "cancelled") && due === 0 && (
+        <p className="mt-4 flex items-center gap-2 rounded-2xl bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-600" data-testid="paid-note">
+          <BadgeCheck className="size-5" /> Payment sent. Thank you! The shop will confirm it.
+        </p>
+      )}
       {billed.length > 1 && (
         <div className="mt-4 flex justify-between rounded-2xl px-4 py-3 text-lg font-bold" style={{ background: t.bg, boxShadow: `inset 0 0 0 1px ${t.border}` }}>
           <span>Total of your orders</span>
           <span>{inr(grand)}</span>
         </div>
+      )}
+    </div>
+  );
+}
+
+function PayBox({ store, due, served, onClaim, theme: t, gradient }: { store: Store; due: number; served: boolean; onClaim: () => Promise<void>; theme: Theme; gradient: string }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const qr = store.design.upiQr;
+  const link = store.upi_id ? upiLink(store.upi_id, store.name, due, `${store.name} bill`) : "";
+  const canUpi = !!link || !!qr;
+
+  async function claim() {
+    if (!confirm(`Confirm you have paid ${inr(due)} to ${store.name} by UPI?`)) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await onClaim();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Please try again");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 rounded-2xl p-4" style={{ background: t.bg, boxShadow: `inset 0 0 0 1px ${t.border}` }} data-testid="pay-box">
+      <div className="flex items-center justify-between">
+        <p className="flex items-center gap-2 font-bold"><Wallet className="size-5" /> {served ? "Your bill" : "Pay now or after your meal"}</p>
+        <p className="text-2xl font-bold" data-testid="amount-due">{inr(due)}</p>
+      </div>
+      {canUpi ? (
+        <>
+          <div className="mx-auto mt-4 w-44 rounded-2xl bg-white p-2">
+            {link ? (
+              <QrImage text={link} className="aspect-square w-full" />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={qr} alt="UPI QR code" className="aspect-square w-full object-contain" />
+            )}
+          </div>
+          <p className="mt-2 text-center text-xs" style={{ color: t.muted }}>
+            {link ? `Scan with any UPI app, or tap below · ${store.upi_id}` : `Scan and enter ${inr(due)}`}
+          </p>
+          {link && (
+            <a href={link} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-3 font-bold text-white" style={{ background: gradient }}>
+              <Smartphone className="size-4" /> Pay {inr(due)} with UPI app
+            </a>
+          )}
+          <button
+            onClick={claim}
+            disabled={busy}
+            className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold disabled:opacity-60"
+            style={{ color: t.text, boxShadow: `inset 0 0 0 1.5px ${t.border}` }}
+          >
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <BadgeCheck className="size-4" />} I’ve paid
+          </button>
+          {err && <p className="mt-2 text-center text-xs text-red-500">{err}</p>}
+          <p className="mt-3 text-center text-xs" style={{ color: t.muted }}>Paying cash? Pay at the counter and staff will mark it paid.</p>
+        </>
+      ) : (
+        <p className="mt-2 text-sm" style={{ color: t.muted }}>Please pay at the counter. Staff will mark your bill as paid.</p>
       )}
     </div>
   );

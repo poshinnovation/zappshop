@@ -38,6 +38,8 @@ export type StoreDesign = {
   heroTitle: string;
   heroSubtitle: string;
   coverImage: string;
+  /** Optional photo of the shop's UPI QR (used when there is no UPI ID). */
+  upiQr?: string;
   logo: string;
   about: string;
   hours: string;
@@ -96,6 +98,9 @@ export type Line = {
 
 export type OrderStatus = "new" | "preparing" | "ready" | "served" | "cancelled";
 
+/** unpaid → claimed (customer says they paid by UPI) → paid (shop confirmed; bill created) */
+export type PaymentStatus = "unpaid" | "claimed" | "paid";
+
 export type Order = {
   id: string;
   store_id: string;
@@ -109,6 +114,9 @@ export type Order = {
   tax: number;
   total: number;
   status: OrderStatus;
+  payment_status: PaymentStatus;
+  payment_mode: PaymentMode | null;
+  paid_at: string | null;
   created_at: string;
 };
 
@@ -145,4 +153,4 @@ export type KitchenSession = {
 };
 
 /** What a customer's phone can see about its own orders (no names/phones). */
-export type TrackedOrder = Pick<Order, "id" | "number" | "table_label" | "lines" | "subtotal" | "tax" | "total" | "status" | "created_at">;
+export type TrackedOrder = Pick<Order, "id" | "number" | "table_label" | "lines" | "subtotal" | "tax" | "total" | "status" | "payment_status" | "created_at">;

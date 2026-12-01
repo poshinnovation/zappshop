@@ -20,6 +20,7 @@ import type {
   Order,
   OrderStatus,
   PaymentMode,
+  PaymentStatus,
   Profile,
   PublicStore,
   Store,
@@ -343,7 +344,7 @@ export async function listOrders(storeId: string): Promise<Order[]> {
     .order("created_at", { ascending: false })
     .limit(200);
   fail(error);
-  return (data ?? []) as Order[];
+  return ((data ?? []) as Order[]).map(normOrder);
 }
 
 export async function setOrderStatus(id: string, status: OrderStatus) {
@@ -380,7 +381,7 @@ export async function placeOrder(input: {
       const id = uid();
       db.orders.push({
         id, store_id: store.id, number, table_label: input.tableLabel, customer_name: input.customerName,
-        customer_phone: input.customerPhone, note: input.note, lines, ...t, status: "new", created_at: new Date().toISOString(),
+        customer_phone: input.customerPhone, note: input.note, lines, ...t, status: "new", payment_status: "unpaid", payment_mode: null, paid_at: null, created_at: new Date().toISOString(),
       });
       return { id, number };
     });
@@ -408,11 +409,80 @@ export async function trackOrders(ids: string[]): Promise<TrackedOrder[]> {
   if (IS_DEMO) {
     return load()
       .orders.filter((o) => ids.includes(o.id))
-      .map(({ id, number, table_label, lines, subtotal, tax, total, status, created_at }) => ({ id, number, table_label, lines, subtotal, tax, total, status, created_at }));
+      .map(({ id, number, table_label, lines, subtotal, tax, total, status, payment_status, created_at }) => ({ id, number, table_label, lines, subtotal, tax, total, status, payment_status, created_at }));
   }
   const { data, error } = await supabase().rpc("track_orders", { p_ids: ids.slice(0, 20) });
   fail(error);
-  return ((data ?? []) as TrackedOrder[]).map((o) => ({ ...o, subtotal: Number(o.subtotal), tax: Number(o.tax), total: Number(o.total) }));
+  return ((data ?? []) as TrackedOrder[]).map((o) => ({ ...o, payment_status: o.payment_status ?? "unpaid", subtotal: Number(o.subtotal), tax: Number(o.tax), total: Number(o.total) }));
+}
+
+/** Customer: "I've paid by UPI". The shop still confirms it from its dashboard. */
+export async function claimPaid(ids: string[]) {
+  if (IS_DEMO) {
+    mutate((db) => {
+      db.orders.forEach((o) => {
+        if (ids.includes(o.id) && o.payment_status === "unpaid" && o.status !== "cancelled") {
+          o.payment_status = "claimed";
+          o.payment_mode = "upi";
+        }
+      });
+    });
+    return;
+  }
+  const { error } = await supabase().rpc("claim_paid", { p_ids: ids.slice(0, 20) });
+  fail(error);
+}
+
+/**
+ * Shop: mark orders paid (usually a whole table) and create ONE bill for them.
+ * Pass the kitchen session when called from the kitchen screen.
+ */
+export async function settleOrders(storeId: string, ids: string[], mode: PaymentMode, kitchen?: KitchenSession | null): Promise<{ number: number; total: number }> {
+  if (IS_DEMO) {
+    if (kitchen) kitchenCheck(kitchen);
+    const db = load();
+    const open = db.orders.filter((o) => o.store_id === storeId && ids.includes(o.id) && o.status !== "cancelled" && o.payment_status !== "paid");
+    if (!open.length) throw new Error("Nothing to pay");
+    const merged = new Map<string, Line>();
+    open.flatMap((o) => o.lines).forEach((l) => {
+      const k = `${l.item_id}|${l.name}|${l.price}`;
+      const ex = merged.get(k);
+      if (ex) ex.qty += l.qty;
+      else merged.set(k, { ...l });
+    });
+    const sub = open.reduce((s, o) => s + o.subtotal, 0);
+    const tax = open.reduce((s, o) => s + o.tax, 0);
+    const total = open.reduce((s, o) => s + o.total, 0);
+    const label = open.find((o) => o.table_label)?.table_label;
+    const name = open.find((o) => o.customer_name)?.customer_name ?? (label ? `Table ${label}` : "");
+    const inv = mutate((d) => {
+      const number = Math.max(1000, ...d.invoices.filter((i) => i.store_id === storeId).map((i) => i.number)) + 1;
+      const row: Invoice = {
+        id: uid(), store_id: storeId, number, customer_name: name, customer_phone: open.find((o) => o.customer_phone)?.customer_phone ?? "",
+        lines: [...merged.values()], subtotal: sub, discount: 0, tax, total, payment_mode: mode, created_at: new Date().toISOString(),
+      };
+      d.invoices.push(row);
+      d.orders.forEach((o) => {
+        if (open.some((x) => x.id === o.id)) {
+          o.payment_status = "paid";
+          o.payment_mode = mode;
+          o.paid_at = new Date().toISOString();
+        }
+      });
+      return row;
+    });
+    return { number: inv.number, total: inv.total };
+  }
+  const { data, error } = await supabase().rpc("settle_orders", { p_store: storeId, p_ids: ids, p_mode: mode, p_code: kitchen?.code ?? null });
+  if (error && /settle_orders|PGRST202|schema cache/i.test(error.message)) throw new Error("Database update needed: run supabase/003_payments.sql in Supabase.");
+  fail(error);
+  const r = data as { number: number; total: number };
+  return { number: r.number, total: Number(r.total) };
+}
+
+/** Normalise rows from the database (numeric columns arrive as strings; older rows lack payment fields). */
+function normOrder(o: Order): Order {
+  return { ...o, subtotal: Number(o.subtotal), tax: Number(o.tax), total: Number(o.total), payment_status: (o.payment_status ?? "unpaid") as PaymentStatus, payment_mode: o.payment_mode ?? null, paid_at: o.paid_at ?? null };
 }
 
 /* ------------------------------------------------------------------ */
@@ -501,21 +571,18 @@ export async function kitchenOrders(k: KitchenSession): Promise<Order[]> {
   if (IS_DEMO) {
     const since = Date.now() - 12 * 3600_000;
     return kitchenCheck(k)
-      .db.orders.filter((o) => o.store_id === k.storeId && (["new", "preparing", "ready"].includes(o.status) || (o.status === "served" && new Date(o.created_at).getTime() > since)))
+      .db.orders.filter((o) => o.store_id === k.storeId && (["new", "preparing", "ready"].includes(o.status) || (o.status === "served" && (o.payment_status !== "paid" || new Date(o.created_at).getTime() > since))))
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
   const { data, error } = await supabase().rpc("kitchen_orders", { p_store: k.storeId, p_code: k.code });
   fail(error);
-  return ((data ?? []) as Order[]).map((o) => ({ ...o, total: Number(o.total), subtotal: Number(o.subtotal), tax: Number(o.tax) }));
+  return ((data ?? []) as Order[]).map(normOrder);
 }
 
 export async function kitchenSetStatus(k: KitchenSession, order: Order, status: OrderStatus) {
   if (IS_DEMO) {
-    const { store } = kitchenCheck(k);
+    kitchenCheck(k);
     await setOrderStatus(order.id, status);
-    if (status === "served") {
-      await createInvoice({ storeId: k.storeId, taxRate: store.tax_rate, customerName: order.customer_name, customerPhone: order.customer_phone, lines: order.lines, discount: 0, paymentMode: "cash" });
-    }
     return;
   }
   const { error } = await supabase().rpc("kitchen_set_status", { p_store: k.storeId, p_code: k.code, p_order: order.id, p_status: status });

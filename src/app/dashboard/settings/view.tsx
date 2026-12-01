@@ -1,10 +1,10 @@
 "use client";
 
-import { Check, Crown } from "lucide-react";
+import { Check, Crown, ImagePlus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useStore } from "@/components/portal/StoreContext";
 import { Badge, Button, Card, errMsg, Field, Input, PageHeader, Select, toast } from "@/components/ui";
-import { updateStore } from "@/lib/api";
+import { updateStore, uploadImage } from "@/lib/api";
 import type { BusinessType, PlanId } from "@/lib/types";
 import { OFFER, offerPrice, useOffer } from "@/lib/offer";
 import { BUSINESS_TYPES, cn, PLANS } from "@/lib/utils";
@@ -14,6 +14,21 @@ export default function SettingsPage() {
   const offer = useOffer();
   const [f, setF] = useState({ name: store.name, slug: store.slug, phone: store.phone, address: store.address, tax_rate: String(store.tax_rate), upi_id: store.upi_id, business_type: store.business_type });
   const [saving, setSaving] = useState(false);
+  const [qrBusy, setQrBusy] = useState(false);
+
+  async function setUpiQr(file: File | null) {
+    setQrBusy(true);
+    try {
+      const url = file ? await uploadImage(store.id, file) : "";
+      await updateStore(store.id, { design: { ...store.design, upiQr: url } });
+      await refreshStore();
+      toast.success(file ? "UPI QR saved" : "UPI QR removed");
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setQrBusy(false);
+    }
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -51,8 +66,25 @@ export default function SettingsPage() {
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Phone"><Input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="+91 …" /></Field>
-              <Field label="UPI ID" hint="Shown as a pay QR on bills"><Input value={f.upi_id} onChange={(e) => setF({ ...f, upi_id: e.target.value })} placeholder="yourname@upi" /></Field>
+              <Field label="UPI ID" hint="Customers get a pay QR with the bill amount filled in"><Input value={f.upi_id} onChange={(e) => setF({ ...f, upi_id: e.target.value })} placeholder="yourname@upi" /></Field>
             </div>
+            <Field label="Or upload your UPI QR" hint="Only needed if you don’t have a UPI ID. Customers scan it and type the amount.">
+              <div className="flex items-center gap-3">
+                {store.design.upiQr ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={store.design.upiQr} alt="Your UPI QR" className="size-20 rounded-xl object-contain ring-1 ring-ink/10" />
+                ) : (
+                  <span className="grid size-20 place-items-center rounded-xl border-2 border-dashed border-zpurple-soft text-zpurple"><ImagePlus className="size-6" /></span>
+                )}
+                <label className={cn("cursor-pointer rounded-xl border border-ink/10 px-3 py-2 text-sm font-semibold hover:bg-mist", qrBusy && "pointer-events-none opacity-50")}>
+                  {qrBusy ? "Saving…" : store.design.upiQr ? "Change" : "Upload QR photo"}
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && setUpiQr(e.target.files[0])} />
+                </label>
+                {store.design.upiQr && (
+                  <button type="button" onClick={() => setUpiQr(null)} className="rounded-lg p-2 text-ink/40 hover:bg-red-50 hover:text-red-500" title="Remove UPI QR"><Trash2 className="size-4" /></button>
+                )}
+              </div>
+            </Field>
             <Field label="Address"><Input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></Field>
             <Field label="Tax / GST %"><Input type="number" min="0" max="50" step="0.01" className="max-w-32" value={f.tax_rate} onChange={(e) => setF({ ...f, tax_rate: e.target.value })} /></Field>
             <Button type="submit" loading={saving}>Save settings</Button>

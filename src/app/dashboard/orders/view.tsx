@@ -1,19 +1,19 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { ChefHat, CheckCheck, Clock, Flame, Receipt, X } from "lucide-react";
+import { ChefHat, CheckCheck, Clock, Flame, Wallet, X } from "lucide-react";
 import { useStore } from "@/components/portal/StoreContext";
+import { TableBills, openBills } from "@/components/TableBills";
 import { Badge, Button, Card, EmptyState, errMsg, PageHeader, toast } from "@/components/ui";
-import { createInvoice, listOrders, setOrderStatus } from "@/lib/api";
+import { listOrders, setOrderStatus, settleOrders } from "@/lib/api";
 import { useAsync, useLive } from "@/lib/hooks";
-import type { Order, OrderStatus } from "@/lib/types";
+import type { Order, OrderStatus, PaymentMode } from "@/lib/types";
 import { cn, inr, spotFor, timeAgo } from "@/lib/utils";
 
-const COLUMNS: { id: OrderStatus; title: string; icon: typeof Clock; next?: OrderStatus; action?: string; tone: string }[] = [
+const COLUMNS: { id: OrderStatus; title: string; icon: typeof Clock; next: OrderStatus; action: string; tone: string }[] = [
   { id: "new", title: "New", icon: Flame, next: "preparing", action: "Start preparing", tone: "from-zpink to-pink-500" },
   { id: "preparing", title: "Preparing", icon: ChefHat, next: "ready", action: "Mark ready", tone: "from-amber-400 to-orange-500" },
   { id: "ready", title: "Ready", icon: CheckCheck, next: "served", action: "Served", tone: "from-emerald-400 to-teal-500" },
-  { id: "served", title: "Served today", icon: Receipt, tone: "from-slate-500 to-ink" },
 ];
 
 export default function OrdersPage() {
@@ -21,28 +21,39 @@ export default function OrdersPage() {
   const { data, reload, setData } = useAsync(() => listOrders(store.id), [store.id]);
   useLive(store.id, reload);
   const orders = data ?? [];
+  const noun = spotFor(store.business_type).Noun;
   // The bell + toast for new orders lives in the top bar (OrderAlerts), so it rings on every page.
 
   async function move(o: Order, status: OrderStatus) {
     setData(orders.map((x) => (x.id === o.id ? { ...x, status } : x)));
     try {
       await setOrderStatus(o.id, status);
-      if (status === "served") {
-        await createInvoice({ storeId: store.id, taxRate: store.tax_rate, customerName: o.customer_name, customerPhone: o.customer_phone, lines: o.lines, discount: 0, paymentMode: "cash" });
-      }
     } catch (e) {
       toast.error(errMsg(e));
       reload();
     }
   }
 
-  const today = new Date().toDateString();
+  async function settle(ids: string[], mode: PaymentMode) {
+    try {
+      const r = await settleOrders(store.id, ids, mode);
+      toast.success(`Paid by ${mode === "upi" ? "UPI" : "cash"} · Bill #${r.number} · ${inr(r.total)}`);
+      setData(orders.map((o) => (ids.includes(o.id) ? { ...o, payment_status: "paid", payment_mode: mode } : o)));
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      reload();
+    }
+  }
+
+  const bills = openBills(orders, noun);
+  const active = orders.filter((o) => ["new", "preparing", "ready"].includes(o.status) || (o.status === "served" && o.payment_status !== "paid"));
 
   return (
     <div>
       <PageHeader
         title="Live orders"
-        subtitle="Orders from your QR menu appear here instantly. Serving an order also adds it to your sales."
+        subtitle="New orders ring on every page. When a table is done, collect payment by UPI or cash: that creates the bill and clears the table."
         actions={
           <span className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
             <span className="relative flex size-2">
@@ -53,12 +64,12 @@ export default function OrdersPage() {
           </span>
         }
       />
-      {orders.length === 0 ? (
-        <EmptyState icon={<Flame className="size-6" />} title="No orders yet" text="Open your store page from a QR code and place a test order — it will pop up here." />
+      {active.length === 0 ? (
+        <EmptyState icon={<Flame className="size-6" />} title="No open orders" text="Open your store page from a QR code and place a test order. It will pop up here with a sound." />
       ) : (
         <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-4">
           {COLUMNS.map((col) => {
-            const list = orders.filter((o) => o.status === col.id && (col.id !== "served" || new Date(o.created_at).toDateString() === today));
+            const list = orders.filter((o) => o.status === col.id);
             return (
               <div key={col.id} className="rounded-3xl bg-white/70 p-3 ring-1 ring-ink/5">
                 <div className="mb-3 flex items-center justify-between px-2 pt-1">
@@ -77,16 +88,17 @@ export default function OrdersPage() {
                         <Card className="p-4">
                           <div className="flex items-start justify-between">
                             <div>
-                              <p className="font-display text-lg font-bold">#{o.number}</p>
+                              <p className="font-display text-lg font-bold">
+                                #{o.number}
+                                {o.payment_status === "paid" && <Badge tone="green" className="ml-2 align-middle">Paid</Badge>}
+                              </p>
                               <p className="text-xs text-ink/50">
-                                {o.table_label ? `${spotFor(store.business_type).Noun} ${o.table_label}` : "Counter"} · {timeAgo(o.created_at)}
+                                {o.table_label ? `${noun} ${o.table_label}` : "Counter"} · {timeAgo(o.created_at)}
                               </p>
                             </div>
-                            {col.id !== "served" && (
-                              <button onClick={() => move(o, "cancelled")} title="Cancel order" className="rounded-lg p-1 text-ink/30 hover:bg-red-50 hover:text-red-500">
-                                <X className="size-4" />
-                              </button>
-                            )}
+                            <button onClick={() => move(o, "cancelled")} title="Cancel order" className="rounded-lg p-1 text-ink/30 hover:bg-red-50 hover:text-red-500">
+                              <X className="size-4" />
+                            </button>
                           </div>
                           <ul className="mt-3 space-y-1 text-sm">
                             {o.lines.map((l, i) => (
@@ -100,11 +112,9 @@ export default function OrdersPage() {
                           {o.customer_name && <p className="mt-2 text-xs text-ink/50">👤 {o.customer_name} {o.customer_phone}</p>}
                           <div className="mt-3 flex items-center justify-between border-t border-ink/5 pt-3">
                             <span className="font-bold">{inr(o.total)}</span>
-                            {col.next && (
-                              <Button size="sm" onClick={() => move(o, col.next!)}>
-                                {col.action}
-                              </Button>
-                            )}
+                            <Button size="sm" onClick={() => move(o, col.next)}>
+                              {col.action}
+                            </Button>
                           </div>
                         </Card>
                       </motion.div>
@@ -115,6 +125,18 @@ export default function OrdersPage() {
               </div>
             );
           })}
+          <div className="rounded-3xl bg-white/70 p-3 ring-1 ring-ink/5">
+            <div className="mb-3 flex items-center justify-between px-2 pt-1">
+              <div className="flex items-center gap-2">
+                <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-zpurple to-zpurple-deep text-white">
+                  <Wallet className="size-4" />
+                </span>
+                <h2 className="font-display font-bold">Bills to collect</h2>
+              </div>
+              <Badge tone="purple">{bills.length}</Badge>
+            </div>
+            <TableBills orders={orders} pay={{ name: store.name, upi_id: store.upi_id, upiQr: store.design.upiQr, business_type: store.business_type }} onSettle={settle} />
+          </div>
         </div>
       )}
     </div>

@@ -18,6 +18,7 @@ const MUTE_KEY = "zappshop-sound-muted";
  */
 export function OrderAlerts({ store }: { store: Store }) {
   const seen = useRef<Set<string> | null>(null);
+  const claims = useRef<Set<string>>(new Set());
   const [ready, setReady] = useState(false);
   const [muted, setMuted] = useState(false);
   const mutedRef = useRef(false);
@@ -42,7 +43,17 @@ export function OrderAlerts({ store }: { store: Store }) {
     const fresh = orders.filter((o) => o.status === "new");
     if (seen.current === null) {
       seen.current = new Set(orders.map((o) => o.id)); // first load: don't ring for old orders
+      orders.filter((o) => o.payment_status === "claimed").forEach((o) => claims.current.add(o.id));
       return;
+    }
+    // Customer tapped "I've paid" on their phone
+    const newClaims = orders.filter((o) => o.payment_status === "claimed" && !claims.current.has(o.id));
+    newClaims.forEach((o) => claims.current.add(o.id));
+    if (newClaims.length) {
+      if (!mutedRef.current) playSound("ready");
+      const o = newClaims[0];
+      const sum = newClaims.reduce((s, x) => s + x.total, 0);
+      toast.success(`${o.table_label ? `${spotFor(store.business_type).Noun} ${o.table_label}` : `Order #${o.number}`} says paid ${inr(sum)} by UPI. Check & confirm in Live orders`);
     }
     const added = fresh.filter((o) => !seen.current!.has(o.id));
     orders.forEach((o) => seen.current!.add(o.id));

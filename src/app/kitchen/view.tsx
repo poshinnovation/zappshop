@@ -1,14 +1,15 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BellOff, ChefHat, CheckCheck, Flame, Loader2, LogOut, X } from "lucide-react";
+import { Bell, BellOff, ChefHat, CheckCheck, Flame, Loader2, LogOut, Wallet, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { TableBills, openBills } from "@/components/TableBills";
 import { Logo, Spinner } from "@/components/ui";
-import { getKitchenSession, kitchenLogin, kitchenLogout, kitchenOrders, kitchenSetStatus, subscribe } from "@/lib/api";
+import { getKitchenSession, getPublicStore, kitchenLogin, kitchenLogout, kitchenOrders, kitchenSetStatus, settleOrders, subscribe } from "@/lib/api";
 import { IS_DEMO } from "@/lib/config";
 import { onSoundState, playSound, soundReady, unlockSound } from "@/lib/sound";
-import type { KitchenSession, Order, OrderStatus } from "@/lib/types";
+import type { KitchenSession, Order, OrderStatus, PaymentMode, Store } from "@/lib/types";
 import { cn, inr, spotFor, timeAgo } from "@/lib/utils";
 
 const COLS: { id: OrderStatus; title: string; icon: typeof Flame; next: OrderStatus; action: string; tone: string }[] = [
@@ -93,6 +94,11 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
   const mutedRef = useRef(false);
   const ordersRef = useRef<Order[]>([]);
   const noun = spotFor(k.business_type).Noun;
+  const [shop, setShop] = useState<Store | null>(null);
+
+  useEffect(() => {
+    getPublicStore(k.slug).then((p) => setShop(p?.store ?? null)).catch(() => {});
+  }, [k.slug]);
 
   const load = useCallback(async () => {
     try {
@@ -110,6 +116,16 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
       if (/code|log in/i.test(msg)) onOut(msg);
     }
   }, [k, onOut]);
+
+  async function settle(ids: string[], mode: PaymentMode) {
+    try {
+      await settleOrders(k.storeId, ids, mode, k);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Could not mark paid");
+    } finally {
+      load();
+    }
+  }
 
   useEffect(() => {
     // First fetch + polling; state is set when each request resolves.
@@ -217,7 +233,7 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
       {orders === null ? (
         <Spinner className="min-h-[60vh]" />
       ) : (
-        <div className="grid gap-4 p-4 sm:p-6 lg:grid-cols-3">
+        <div className="grid gap-4 p-4 sm:p-6 lg:grid-cols-2 2xl:grid-cols-4">
           {COLS.map((col) => {
             const list = orders.filter((o) => o.status === col.id).sort((a, b) => a.created_at.localeCompare(b.created_at));
             return (
@@ -242,7 +258,7 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <p className="font-display text-2xl font-bold">#{o.number}</p>
+                            <p className="font-display text-2xl font-bold">#{o.number}{o.payment_status === "paid" && <span className="ml-2 rounded-full bg-emerald-400/15 px-2 py-0.5 align-middle text-xs font-bold text-emerald-300">Paid</span>}</p>
                             <p className="text-sm font-semibold text-zpurple-soft">{o.table_label ? `${noun} ${o.table_label}` : "Counter / takeaway"}</p>
                           </div>
                           <div className="flex items-center gap-1">
@@ -272,6 +288,16 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
               </section>
             );
           })}
+          <section className="rounded-3xl bg-white/[0.04] p-3 ring-1 ring-white/10">
+            <div className="mb-3 flex items-center justify-between px-2 pt-1">
+              <h2 className="flex items-center gap-2 font-display text-lg font-bold">
+                <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-zpurple to-zpurple-deep"><Wallet className="size-4" /></span>
+                Bills to collect
+              </h2>
+              <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-sm font-bold">{openBills(orders, noun).length}</span>
+            </div>
+            <TableBills dark orders={orders} pay={{ name: k.name, upi_id: shop?.upi_id ?? "", upiQr: shop?.design.upiQr, business_type: k.business_type }} onSettle={settle} />
+          </section>
         </div>
       )}
     </main>

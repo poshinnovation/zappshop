@@ -89,7 +89,7 @@ export function StoreSite({
     setPlacing(true);
     setError("");
     try {
-      const tracked = { table_label: tableLabel, lines: cart, ...sum, status: "new" as const, created_at: new Date().toISOString() };
+      const tracked = { table_label: tableLabel, lines: cart, ...sum, status: "new" as const, payment_status: "unpaid" as const, created_at: new Date().toISOString() };
       if (demo) {
         await new Promise((r) => setTimeout(r, 700));
         const number = demoOrderNumber();
@@ -315,7 +315,7 @@ export function StoreSite({
             <span className="grid size-8 place-items-center rounded-full text-white" style={{ background: gradient }}>
               <ChefHat className="size-4" />
             </span>
-            {tracker.allDone ? "All done · thank you!" : `#${latest.number} · ${STATUS_SHORT[latest.status]}`}
+            {tracker.allDone ? "All done · thank you!" : tracker.due > 0 && tracker.orders.some((o) => o.status === "served" && o.payment_status === "unpaid") ? `Bill ${inr(tracker.due)} · Pay now` : `#${latest.number} · ${STATUS_SHORT[latest.status]}`}
             {tracker.active.length > 1 && <span className="text-xs font-semibold" style={{ color: t.muted }}>+{tracker.active.length - 1} more</span>}
           </motion.button>
         </div>
@@ -351,14 +351,14 @@ export function StoreSite({
                   <p className="mt-4 text-sm" style={{ color: t.muted }}>We’ve sent it to the kitchen. Track it live below ✨</p>
                   {tracker.orders.length > 0 && (
                     <div className="mt-5 text-left">
-                      <TrackerList store={store} orders={tracker.orders} allDone={tracker.allDone} theme={t} primary={d.primary} accent={d.accent} />
+                      <TrackerList store={store} orders={tracker.orders} allDone={tracker.allDone} due={tracker.due} onClaim={tracker.claim} theme={t} primary={d.primary} accent={d.accent} />
                     </div>
                   )}
                 </div>
               ) : trackOpen ? (
                 <>
                   <h3 className={cn("mb-4 text-xl font-bold", FONT[d.font])}>Your orders{tableLabel ? ` · ${spotFor(store.business_type).Noun} ${tableLabel}` : ""}</h3>
-                  <TrackerList store={store} orders={tracker.orders} allDone={tracker.allDone} theme={t} primary={d.primary} accent={d.accent} />
+                  <TrackerList store={store} orders={tracker.orders} allDone={tracker.allDone} due={tracker.due} onClaim={tracker.claim} theme={t} primary={d.primary} accent={d.accent} />
                 </>
               ) : (
                 <>
