@@ -1,0 +1,317 @@
+"use client";
+
+import { AnimatePresence, motion } from "framer-motion";
+import { Bell, BellOff, ChefHat, CheckCheck, Flame, Loader2, LogOut, X } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Logo, Spinner } from "@/components/ui";
+import { getKitchenSession, kitchenLogin, kitchenLogout, kitchenOrders, kitchenSetStatus, subscribe } from "@/lib/api";
+import { IS_DEMO } from "@/lib/config";
+import { onSoundState, playSound, soundReady, unlockSound } from "@/lib/sound";
+import type { KitchenSession, Order, OrderStatus } from "@/lib/types";
+import { cn, inr, spotFor, timeAgo } from "@/lib/utils";
+
+const COLS: { id: OrderStatus; title: string; icon: typeof Flame; next: OrderStatus; action: string; tone: string }[] = [
+  { id: "new", title: "New", icon: Flame, next: "preparing", action: "Start cooking", tone: "from-zpink to-zpurple" },
+  { id: "preparing", title: "Cooking", icon: ChefHat, next: "ready", action: "Mark ready", tone: "from-amber-400 to-orange-500" },
+  { id: "ready", title: "Ready to serve", icon: CheckCheck, next: "served", action: "Served", tone: "from-emerald-400 to-teal-500" },
+];
+const REMIND_MS = 20000;
+
+function Login({ onIn }: { onIn: (k: KitchenSession) => void }) {
+  const q = useSearchParams();
+  const [store, setStore] = useState(q.get("store") ?? "");
+  const [code, setCode] = useState(q.get("code") ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(q.get("reason") ?? "");
+  const tried = useRef(false);
+
+  const go = useCallback(
+    async (s: string, c: string) => {
+      setBusy(true);
+      setErr("");
+      try {
+        const k = await kitchenLogin(s, c);
+        history.replaceState(null, "", "/kitchen"); // keep the code out of the address bar
+        onIn(k);
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : "Could not log in");
+        setBusy(false);
+      }
+    },
+    [onIn],
+  );
+
+  useEffect(() => {
+    const s = q.get("store"), c = q.get("code");
+    if (s && c && !tried.current) {
+      tried.current = true;
+      go(s, c);
+    }
+  }, [q, go]);
+
+  return (
+    <main className="grid min-h-screen place-items-center bg-night p-6 text-white">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(147,51,234,.35),transparent_60%)]" />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          go(store, code);
+        }}
+        className="glass-dark relative w-full max-w-sm rounded-3xl p-8"
+      >
+        <Logo light />
+        <div className="mt-6 flex items-center gap-3">
+          <span className="grid size-11 place-items-center rounded-2xl bg-brand"><ChefHat className="size-6" /></span>
+          <div>
+            <h1 className="font-display text-2xl font-bold">Kitchen login</h1>
+            <p className="text-sm text-white/55">For cooks and staff</p>
+          </div>
+        </div>
+        <label className="mt-6 block text-xs font-semibold uppercase tracking-wider text-white/50">Store link</label>
+        <input required value={store} onChange={(e) => setStore(e.target.value)} placeholder="e.g. chai-co" autoCapitalize="none" className="mt-1.5 w-full rounded-xl bg-white/10 px-4 py-3 outline-none ring-1 ring-white/10 focus:ring-zpurple-mid" />
+        <label className="mt-4 block text-xs font-semibold uppercase tracking-wider text-white/50">Kitchen code</label>
+        <input required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="XXXX-XXXX" autoCapitalize="characters" className="mt-1.5 w-full rounded-xl bg-white/10 px-4 py-3 font-mono text-lg tracking-[0.2em] outline-none ring-1 ring-white/10 focus:ring-zpurple-mid" />
+        {err && <p className="mt-3 text-sm text-red-300">{err}</p>}
+        <button disabled={busy} className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-3.5 font-bold shadow-lg shadow-zpurple/40 disabled:opacity-60">
+          {busy && <Loader2 className="size-4 animate-spin" />} Open kitchen screen
+        </button>
+        <p className="mt-5 text-center text-xs text-white/45">The store owner finds the code in Dashboard → Kitchen &amp; staff.</p>
+      </form>
+    </main>
+  );
+}
+
+function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => void }) {
+  const [orders, setOrders] = useState<Order[] | null>(null);
+  const [ready, setReady] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [started, setStarted] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [, tick] = useState(0);
+  const seen = useRef<Set<string> | null>(null);
+  const mutedRef = useRef(false);
+  const ordersRef = useRef<Order[]>([]);
+  const noun = spotFor(k.business_type).Noun;
+
+  const load = useCallback(async () => {
+    try {
+      const list = await kitchenOrders(k);
+      ordersRef.current = list;
+      if (seen.current === null) seen.current = new Set(list.map((o) => o.id));
+      else {
+        const added = list.filter((o) => o.status === "new" && !seen.current!.has(o.id));
+        list.forEach((o) => seen.current!.add(o.id));
+        if (added.length && !mutedRef.current) playSound("order");
+      }
+      setOrders(list);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "";
+      if (/code|log in/i.test(msg)) onOut(msg);
+    }
+  }, [k, onOut]);
+
+  useEffect(() => {
+    // First fetch + polling; state is set when each request resolves.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+    const poll = setInterval(load, IS_DEMO ? 2000 : 4000);
+    const unsub = IS_DEMO ? subscribe(k.storeId, load) : () => {};
+    // Keep ringing while orders wait in "New", so nothing is missed.
+    const remind = setInterval(() => {
+      tick((n) => n + 1);
+      if (!mutedRef.current && ordersRef.current.some((o) => o.status === "new")) playSound("order");
+    }, REMIND_MS);
+    return () => {
+      clearInterval(poll);
+      clearInterval(remind);
+      unsub();
+    };
+  }, [k, load]);
+
+  // Sound state + keep the screen awake
+  useEffect(() => {
+    // Read the current audio state once on mount.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setReady(soundReady());
+    const off = onSoundState(() => setReady(soundReady()));
+    let lock: { release: () => Promise<void> } | null = null;
+    const wake = async () => {
+      try {
+        lock = await (navigator as unknown as { wakeLock?: { request: (t: string) => Promise<{ release: () => Promise<void> }> } }).wakeLock?.request("screen") ?? null;
+      } catch {
+        /* not supported or not allowed — fine */
+      }
+    };
+    wake();
+    const onVis = () => document.visibilityState === "visible" && wake();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      off();
+      document.removeEventListener("visibilitychange", onVis);
+      lock?.release().catch(() => {});
+    };
+  }, []);
+
+  async function move(o: Order, status: OrderStatus) {
+    if (status === "cancelled" && !confirm(`Cancel order #${o.number}?`)) return;
+    setBusy(o.id);
+    setOrders((list) => (list ?? []).map((x) => (x.id === o.id ? { ...x, status } : x)));
+    try {
+      await kitchenSetStatus(k, o, status);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Could not update");
+    } finally {
+      setBusy(null);
+      load();
+    }
+  }
+
+  function toggleSound() {
+    if (!ready) {
+      unlockSound().then(() => playSound("order"));
+      return;
+    }
+    mutedRef.current = !muted;
+    setMuted(!muted);
+  }
+
+  const servedToday = (orders ?? []).filter((o) => o.status === "served").length;
+  const newCount = (orders ?? []).filter((o) => o.status === "new").length;
+
+  return (
+    <main className="min-h-screen bg-night text-white">
+      {!ready && !started && (
+        <button onClick={() => { setStarted(true); unlockSound().then(() => playSound("order")); }} className="fixed inset-0 z-50 grid place-items-center bg-night/95 p-6 text-center backdrop-blur">
+          <span>
+            <motion.span animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.6 }} className="neon-box mx-auto grid size-24 place-items-center rounded-full bg-brand">
+              <Bell className="size-11" />
+            </motion.span>
+            <span className="mt-6 block font-display text-3xl font-bold">Tap to start the kitchen screen</span>
+            <span className="mt-2 block text-white/60">This turns on the order bell. Keep this screen open.</span>
+          </span>
+        </button>
+      )}
+
+      <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-white/10 bg-night/85 px-4 py-3 backdrop-blur sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand"><ChefHat className="size-5" /></span>
+          <div className="min-w-0">
+            <p className="truncate font-display text-lg font-bold">{k.name}</p>
+            <p className="flex items-center gap-1.5 text-xs text-white/55">
+              <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex size-2 rounded-full bg-emerald-500" /></span>
+              Kitchen screen · live · {servedToday} served today
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={toggleSound} className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold ring-1", !ready ? "animate-pulse bg-amber-400/15 text-amber-200 ring-amber-300/40" : muted ? "bg-white/5 text-white/50 ring-white/10" : "bg-emerald-500/15 text-emerald-300 ring-emerald-400/30")}>
+            {muted || !ready ? <BellOff className="size-4" /> : <Bell className="size-4" />} {!ready ? "Tap for sound" : muted ? "Sound off" : "Sound on"}
+          </button>
+          <button onClick={() => onOut()} title="Log out" className="rounded-full p-2 text-white/60 ring-1 ring-white/10 hover:bg-white/10"><LogOut className="size-4" /></button>
+        </div>
+      </header>
+
+      {newCount > 0 && <div className="animate-pulse bg-gradient-to-r from-zpurple-deep via-zpurple to-zpink py-2 text-center text-sm font-bold">🔔 {newCount} new order{newCount > 1 ? "s" : ""} waiting. Tap “Start cooking”.</div>}
+
+      {orders === null ? (
+        <Spinner className="min-h-[60vh]" />
+      ) : (
+        <div className="grid gap-4 p-4 sm:p-6 lg:grid-cols-3">
+          {COLS.map((col) => {
+            const list = orders.filter((o) => o.status === col.id).sort((a, b) => a.created_at.localeCompare(b.created_at));
+            return (
+              <section key={col.id} className="rounded-3xl bg-white/[0.04] p-3 ring-1 ring-white/10">
+                <div className="mb-3 flex items-center justify-between px-2 pt-1">
+                  <h2 className="flex items-center gap-2 font-display text-lg font-bold">
+                    <span className={cn("grid size-8 place-items-center rounded-xl bg-gradient-to-br", col.tone)}><col.icon className="size-4" /></span>
+                    {col.title}
+                  </h2>
+                  <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-sm font-bold">{list.length}</span>
+                </div>
+                <div className="space-y-3">
+                  <AnimatePresence mode="popLayout">
+                    {list.map((o) => (
+                      <motion.article
+                        key={o.id}
+                        layout
+                        initial={{ opacity: 0, scale: 0.9, y: -10 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.9 }}
+                        className={cn("rounded-2xl bg-night-2 p-4 ring-1", col.id === "new" ? "ring-zpurple-mid/60 shadow-lg shadow-zpurple/20" : "ring-white/10")}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="font-display text-2xl font-bold">#{o.number}</p>
+                            <p className="text-sm font-semibold text-zpurple-soft">{o.table_label ? `${noun} ${o.table_label}` : "Counter / takeaway"}</p>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <span className="text-xs text-white/45">{timeAgo(o.created_at)}</span>
+                            <button onClick={() => move(o, "cancelled")} title="Cancel order" className="rounded-lg p-1 text-white/30 hover:bg-red-500/15 hover:text-red-300"><X className="size-4" /></button>
+                          </div>
+                        </div>
+                        <ul className="mt-3 space-y-1.5">
+                          {o.lines.map((l, i) => (
+                            <li key={i} className="flex gap-2 text-lg leading-snug">
+                              <b className="min-w-8 text-zpink">{l.qty}×</b> <span>{l.name}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        {o.note && <p className="mt-3 rounded-xl bg-amber-400/15 px-3 py-2 text-sm font-semibold text-amber-200">📝 {o.note}</p>}
+                        <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3">
+                          <span className="text-sm text-white/50">{inr(o.total)}</span>
+                          <button disabled={busy === o.id} onClick={() => move(o, col.next)} className={cn("rounded-xl bg-gradient-to-r px-5 py-2.5 text-sm font-bold shadow-lg disabled:opacity-60", col.tone)}>
+                            {col.action}
+                          </button>
+                        </div>
+                      </motion.article>
+                    ))}
+                  </AnimatePresence>
+                  {list.length === 0 && <p className="py-10 text-center text-sm text-white/30">Nothing here</p>}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </main>
+  );
+}
+
+function Kitchen() {
+  const [k, setK] = useState<KitchenSession | null | undefined>(undefined);
+  const [reason, setReason] = useState("");
+
+  useEffect(() => {
+    // Read the saved kitchen login from this device once.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setK(getKitchenSession());
+  }, []);
+
+  const out = useCallback((why?: string) => {
+    kitchenLogout();
+    setReason(why ?? "");
+    setK(null);
+  }, []);
+
+  if (k === undefined) return <Spinner className="min-h-screen bg-night" />;
+  if (!k) return <LoginWithReason reason={reason} onIn={setK} />;
+  return <Board k={k} onOut={out} />;
+}
+
+function LoginWithReason({ reason, onIn }: { reason: string; onIn: (k: KitchenSession) => void }) {
+  return (
+    <>
+      {reason && <div className="fixed inset-x-0 top-0 z-50 bg-red-500 py-2 text-center text-sm font-semibold text-white">{reason}</div>}
+      <Login onIn={onIn} />
+    </>
+  );
+}
+
+export default function KitchenView() {
+  return (
+    <Suspense fallback={<Spinner className="min-h-screen bg-night" />}>
+      <Kitchen />
+    </Suspense>
+  );
+}

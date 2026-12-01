@@ -134,3 +134,15 @@ export type PublicStore = {
   categories: Category[];
   items: Item[];
 };
+
+/** A kitchen device signed in with the store link + kitchen code. */
+export type KitchenSession = {
+  storeId: string;
+  name: string;
+  slug: string;
+  business_type: BusinessType;
+  code: string;
+};
+
+/** What a customer's phone can see about its own orders (no names/phones). */
+export type TrackedOrder = Pick<Order, "id" | "number" | "table_label" | "lines" | "subtotal" | "tax" | "total" | "status" | "created_at">;

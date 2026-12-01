@@ -23,6 +23,8 @@ import type {
   Profile,
   PublicStore,
   Store,
+  KitchenSession,
+  TrackedOrder,
 } from "./types";
 import { fileToDataUrl, slugify, totals, uid } from "./utils";
 
@@ -364,7 +366,7 @@ export async function placeOrder(input: {
   customerPhone: string;
   note: string;
   lines: Line[];
-}): Promise<number> {
+}): Promise<{ id: string | null; number: number }> {
   if (IS_DEMO) {
     return mutate((db) => {
       const store = db.stores.find((s) => s.id === input.storeId);
@@ -375,23 +377,149 @@ export async function placeOrder(input: {
       });
       const t = totals(lines, store.tax_rate);
       const number = Math.max(100, ...db.orders.filter((o) => o.store_id === store.id).map((o) => o.number)) + 1;
+      const id = uid();
       db.orders.push({
-        id: uid(), store_id: store.id, number, table_label: input.tableLabel, customer_name: input.customerName,
+        id, store_id: store.id, number, table_label: input.tableLabel, customer_name: input.customerName,
         customer_phone: input.customerPhone, note: input.note, lines, ...t, status: "new", created_at: new Date().toISOString(),
       });
-      return number;
+      return { id, number };
     });
   }
-  const { data, error } = await supabase().rpc("place_order", {
+  const args = {
     p_store_id: input.storeId,
     p_table: input.tableLabel,
     p_name: input.customerName,
     p_phone: input.customerPhone,
     p_note: input.note,
     p_lines: input.lines.map((l) => ({ item_id: l.item_id, qty: l.qty })),
-  });
+  };
+  const v2 = await supabase().rpc("place_order_v2", args);
+  if (!v2.error) return v2.data as { id: string; number: number };
+  // Database not updated yet (002_kitchen_and_tracking.sql): fall back, without tracking.
+  if (!/place_order_v2|PGRST202|schema cache/i.test(`${v2.error.message} ${v2.error.code ?? ""}`)) throw new Error(v2.error.message);
+  const { data, error } = await supabase().rpc("place_order", args);
   fail(error);
-  return data as number;
+  return { id: null, number: data as number };
+}
+
+/** Customer's phone: live status of the orders it placed (by their private ids). */
+export async function trackOrders(ids: string[]): Promise<TrackedOrder[]> {
+  if (!ids.length) return [];
+  if (IS_DEMO) {
+    return load()
+      .orders.filter((o) => ids.includes(o.id))
+      .map(({ id, number, table_label, lines, subtotal, tax, total, status, created_at }) => ({ id, number, table_label, lines, subtotal, tax, total, status, created_at }));
+  }
+  const { data, error } = await supabase().rpc("track_orders", { p_ids: ids.slice(0, 20) });
+  fail(error);
+  return ((data ?? []) as TrackedOrder[]).map((o) => ({ ...o, subtotal: Number(o.subtotal), tax: Number(o.tax), total: Number(o.total) }));
+}
+
+/* ------------------------------------------------------------------ */
+/* Kitchen screen (staff sign in with store link + kitchen code)       */
+/* ------------------------------------------------------------------ */
+
+const KITCHEN_KEY = "zappshop-kitchen";
+const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+function newKitchenCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return Array.from(bytes, (b) => CODE_CHARS[b % CODE_CHARS.length]).join("");
+}
+
+/** Owner: the current kitchen code, or null if none has been made yet. */
+export async function getKitchenCode(storeId: string): Promise<string | null> {
+  if (IS_DEMO) return load().kitchen?.[storeId] ?? null;
+  const { data, error } = await supabase().from("kitchen_access").select("code").eq("store_id", storeId).maybeSingle();
+  if (error && /kitchen_access/.test(error.message)) throw new Error("Database update needed: run supabase/002_kitchen_and_tracking.sql in Supabase.");
+  fail(error);
+  return (data?.code as string) ?? null;
+}
+
+/** Owner: make a new code. Every kitchen device using the old one is signed out. */
+export async function resetKitchenCode(storeId: string): Promise<string> {
+  const code = newKitchenCode();
+  if (IS_DEMO) {
+    mutate((db) => {
+      db.kitchen = { ...(db.kitchen ?? {}), [storeId]: code };
+    });
+    return code;
+  }
+  const { error } = await supabase().from("kitchen_access").upsert({ store_id: storeId, code, updated_at: new Date().toISOString() });
+  fail(error);
+  return code;
+}
+
+export function getKitchenSession(): KitchenSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return JSON.parse(localStorage.getItem(KITCHEN_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
+
+export function kitchenLogout() {
+  localStorage.removeItem(KITCHEN_KEY);
+}
+
+/** Accepts a store slug or any store link (chai-co, chai-co.zappshop.com, zappshop.com/s/chai-co). */
+function slugFromInput(input: string) {
+  let v = input.trim().toLowerCase().replace(/^https?:\/\//, "");
+  if (v.includes("/s/")) v = v.split("/s/")[1];
+  else if (v.includes(".")) v = v.split(".")[0];
+  return slugify(v.split(/[?#/]/)[0]);
+}
+
+export async function kitchenLogin(storeInput: string, rawCode: string): Promise<KitchenSession> {
+  const slug = slugFromInput(storeInput);
+  const code = rawCode.replace(/[\s-]/g, "").toUpperCase();
+  let session: KitchenSession;
+  if (IS_DEMO) {
+    const db = load();
+    const store = db.stores.find((s) => s.slug === slug);
+    if (!store || !code || db.kitchen?.[store.id] !== code || store.status !== "active") throw new Error("Wrong store link or kitchen code.");
+    session = { storeId: store.id, name: store.name, slug: store.slug, business_type: store.business_type, code };
+  } else {
+    const { data, error } = await supabase().rpc("kitchen_login", { p_slug: slug, p_code: code });
+    fail(error);
+    const s = data as { id: string; name: string; slug: string; business_type: BusinessType };
+    session = { storeId: s.id, name: s.name, slug: s.slug, business_type: s.business_type, code };
+  }
+  localStorage.setItem(KITCHEN_KEY, JSON.stringify(session));
+  return session;
+}
+
+function kitchenCheck(k: KitchenSession) {
+  const db = load();
+  const store = db.stores.find((s) => s.id === k.storeId);
+  if (!store || db.kitchen?.[k.storeId] !== k.code || store.status !== "active") throw new Error("Kitchen code changed. Please log in again.");
+  return { db, store };
+}
+
+export async function kitchenOrders(k: KitchenSession): Promise<Order[]> {
+  if (IS_DEMO) {
+    const since = Date.now() - 12 * 3600_000;
+    return kitchenCheck(k)
+      .db.orders.filter((o) => o.store_id === k.storeId && (["new", "preparing", "ready"].includes(o.status) || (o.status === "served" && new Date(o.created_at).getTime() > since)))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+  const { data, error } = await supabase().rpc("kitchen_orders", { p_store: k.storeId, p_code: k.code });
+  fail(error);
+  return ((data ?? []) as Order[]).map((o) => ({ ...o, total: Number(o.total), subtotal: Number(o.subtotal), tax: Number(o.tax) }));
+}
+
+export async function kitchenSetStatus(k: KitchenSession, order: Order, status: OrderStatus) {
+  if (IS_DEMO) {
+    const { store } = kitchenCheck(k);
+    await setOrderStatus(order.id, status);
+    if (status === "served") {
+      await createInvoice({ storeId: k.storeId, taxRate: store.tax_rate, customerName: order.customer_name, customerPhone: order.customer_phone, lines: order.lines, discount: 0, paymentMode: "cash" });
+    }
+    return;
+  }
+  const { error } = await supabase().rpc("kitchen_set_status", { p_store: k.storeId, p_code: k.code, p_order: order.id, p_status: status });
+  fail(error);
 }
 
 /** Calls `cb` whenever orders (or anything, in demo mode) change. Returns an unsubscribe function. */
@@ -406,7 +534,7 @@ export function subscribe(storeId: string, cb: () => void): () => void {
     };
   }
   const channel = supabase()
-    .channel(`orders-${storeId}`)
+    .channel(`orders-${storeId}-${uid()}`)
     .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `store_id=eq.${storeId}` }, cb)
     .subscribe();
   return () => {

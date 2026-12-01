@@ -2,7 +2,6 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { ChefHat, CheckCheck, Clock, Flame, Receipt, X } from "lucide-react";
-import { useEffect, useRef } from "react";
 import { useStore } from "@/components/portal/StoreContext";
 import { Badge, Button, Card, EmptyState, errMsg, PageHeader, toast } from "@/components/ui";
 import { createInvoice, listOrders, setOrderStatus } from "@/lib/api";
@@ -17,39 +16,12 @@ const COLUMNS: { id: OrderStatus; title: string; icon: typeof Clock; next?: Orde
   { id: "served", title: "Served today", icon: Receipt, tone: "from-slate-500 to-ink" },
 ];
 
-function beep() {
-  try {
-    const ctx = new AudioContext();
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.connect(g);
-    g.connect(ctx.destination);
-    o.frequency.value = 880;
-    g.gain.setValueAtTime(0.15, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
-    o.start();
-    o.stop(ctx.currentTime + 0.5);
-  } catch {
-    /* audio blocked until the user interacts — fine */
-  }
-}
-
 export default function OrdersPage() {
   const { store } = useStore();
   const { data, reload, setData } = useAsync(() => listOrders(store.id), [store.id]);
   useLive(store.id, reload);
   const orders = data ?? [];
-  const newCount = orders.filter((o) => o.status === "new").length;
-  const prevNew = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (data === undefined) return; // wait for the first load before comparing
-    if (prevNew.current !== null && newCount > prevNew.current) {
-      beep();
-      toast.success("New order received 🔔");
-    }
-    prevNew.current = newCount;
-  }, [newCount, data]);
+  // The bell + toast for new orders lives in the top bar (OrderAlerts), so it rings on every page.
 
   async function move(o: Order, status: OrderStatus) {
     setData(orders.map((x) => (x.id === o.id ? { ...x, status } : x)));

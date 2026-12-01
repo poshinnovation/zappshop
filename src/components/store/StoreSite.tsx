@@ -1,12 +1,13 @@
 "use client";
 
 import { AnimatePresence, motion, useScroll, useTransform } from "framer-motion";
-import { CheckCircle2, Clock, Loader2, MapPin, Minus, Phone, Plus, ShoppingBag, X } from "lucide-react";
+import { BellRing, CheckCircle2, ChefHat, Clock, Loader2, MapPin, Minus, Phone, Plus, ShoppingBag, X } from "lucide-react";
 import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { placeOrder } from "@/lib/api";
 import type { Category, Item, Line, SectionId, Store, ThemeId } from "@/lib/types";
-import { cn, inr, spotFor, totals } from "@/lib/utils";
+import { cn, inr, spotFor, totals, uid } from "@/lib/utils";
 import { itemEmoji } from "./emoji";
+import { TrackerList, useOrderTracker } from "./OrderTracker";
 
 const THEMES: Record<ThemeId, { bg: string; surface: string; text: string; muted: string; border: string; dark: boolean }> = {
   blush: { bg: "#fdf2f8", surface: "#ffffff", text: "#1e293b", muted: "rgba(30,41,59,.55)", border: "rgba(30,41,59,.07)", dark: false },
@@ -21,6 +22,11 @@ export const THEME_LIST: { id: ThemeId; name: string; swatch: string[] }[] = [
   { id: "midnight", name: "Midnight", swatch: ["#1e293b", "#f472b6", "#d8b4fe"] },
   { id: "minimal", name: "Minimal", swatch: ["#ffffff", "#1e293b", "#f472b6"] },
 ];
+
+/** Sample store only: a believable order number. */
+function demoOrderNumber() {
+  return 100 + Math.floor(Math.random() * 900);
+}
 
 const FONT = { sans: "font-sans", serif: "font-serif", modern: "font-display" } as const;
 
@@ -54,6 +60,8 @@ export function StoreSite({
   const [placing, setPlacing] = useState(false);
   const [placed, setPlaced] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [trackOpen, setTrackOpen] = useState(false);
+  const tracker = useOrderTracker(store, { demo, disabled: preview });
 
   const visibleItems = items.filter((i) => i.available || preview);
   const cats = useMemo(() => categories.filter((c) => visibleItems.some((i) => i.category_id === c.id)), [categories, visibleItems]);
@@ -81,14 +89,18 @@ export function StoreSite({
     setPlacing(true);
     setError("");
     try {
+      const tracked = { table_label: tableLabel, lines: cart, ...sum, status: "new" as const, created_at: new Date().toISOString() };
       if (demo) {
         await new Promise((r) => setTimeout(r, 700));
-        setPlaced(100 + Math.floor(Math.random() * 900));
+        const number = demoOrderNumber();
+        tracker.add({ ...tracked, id: uid(), number });
+        setPlaced(number);
         setCart([]);
         return;
       }
-      const n = await placeOrder({ storeId: store.id, tableLabel, customerName: form.name, customerPhone: form.phone, note: form.note, lines: cart });
-      setPlaced(n);
+      const res = await placeOrder({ storeId: store.id, tableLabel, customerName: form.name, customerPhone: form.phone, note: form.note, lines: cart });
+      if (res.id) tracker.add({ ...tracked, id: res.id, number: res.number });
+      setPlaced(res.number);
       setCart([]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not place order");
@@ -96,6 +108,16 @@ export function StoreSite({
       setPlacing(false);
     }
   }
+
+  function closeSheet() {
+    setCheckout(false);
+    setPlaced(null);
+    setTrackOpen(false);
+    if (tracker.allDone) tracker.clearDone();
+  }
+
+  const latest = tracker.orders[0];
+  const STATUS_SHORT = { new: "Order received", preparing: "Being prepared", ready: "Ready!", served: "Served", cancelled: "Cancelled" } as const;
 
   const style = { "--p": d.primary, "--a": d.accent, background: t.bg, color: t.text } as CSSProperties;
   const gradient = `linear-gradient(120deg, ${d.primary}, ${d.accent})`;
@@ -266,6 +288,40 @@ export function StoreSite({
       </footer>
 
       <AnimatePresence>
+        {tracker.readyAlert !== null && (
+          <motion.button
+            initial={{ y: -80 }}
+            animate={{ y: 0 }}
+            exit={{ y: -80 }}
+            onClick={() => { tracker.dismissReady(); setTrackOpen(true); }}
+            className={cn("inset-x-0 top-0 z-40 flex items-center justify-center gap-2 py-3 text-sm font-bold text-white shadow-lg", preview ? "absolute" : "fixed")}
+            style={{ background: gradient }}
+          >
+            <BellRing className="size-4" /> Order #{tracker.readyAlert} is ready! Tap to view
+          </motion.button>
+        )}
+      </AnimatePresence>
+
+      {tracker.orders.length > 0 && !checkout && placed === null && !trackOpen && (
+        <div className={cn("sticky z-20 mx-auto max-w-3xl px-4", count > 0 ? "bottom-24" : "bottom-4")}>
+          <motion.button
+            initial={{ y: 40, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            onClick={() => setTrackOpen(true)}
+            className="ml-auto flex items-center gap-2 rounded-full py-2 pl-2 pr-4 text-sm font-bold shadow-xl"
+            style={{ background: t.surface, color: t.text, boxShadow: `0 0 0 1px ${t.border}, 0 10px 30px -10px rgba(0,0,0,.35)` }}
+            data-testid="track-pill"
+          >
+            <span className="grid size-8 place-items-center rounded-full text-white" style={{ background: gradient }}>
+              <ChefHat className="size-4" />
+            </span>
+            {tracker.allDone ? "All done · thank you!" : `#${latest.number} · ${STATUS_SHORT[latest.status]}`}
+            {tracker.active.length > 1 && <span className="text-xs font-semibold" style={{ color: t.muted }}>+{tracker.active.length - 1} more</span>}
+          </motion.button>
+        </div>
+      )}
+
+      <AnimatePresence>
         {count > 0 && (
           <motion.div initial={{ y: 100, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 100, opacity: 0 }} className="sticky bottom-4 z-20 mx-auto max-w-3xl px-4">
             <button onClick={() => setCheckout(true)} className="flex w-full items-center justify-between rounded-2xl px-5 py-4 text-white shadow-2xl" style={{ background: "#1e293b" }}>
@@ -279,11 +335,11 @@ export function StoreSite({
       </AnimatePresence>
 
       <AnimatePresence>
-        {(checkout || placed !== null) && (
+        {(checkout || placed !== null || trackOpen) && (
           <motion.div className={cn("z-50 flex items-end justify-center sm:items-center", preview ? "absolute inset-0" : "fixed inset-0")} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => { setCheckout(false); setPlaced(null); }} />
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={closeSheet} />
             <motion.div initial={{ y: 80 }} animate={{ y: 0 }} exit={{ y: 80 }} transition={{ type: "spring", stiffness: 300, damping: 30 }} className="relative max-h-[90%] w-full max-w-md overflow-y-auto rounded-t-3xl p-6 sm:rounded-3xl" style={{ background: t.surface, color: t.text }}>
-              <button className="absolute right-4 top-4 rounded-full p-1.5" style={{ color: t.muted }} onClick={() => { setCheckout(false); setPlaced(null); }} aria-label="Close"><X className="size-5" /></button>
+              <button className="absolute right-4 top-4 rounded-full p-1.5" style={{ color: t.muted }} onClick={closeSheet} aria-label="Close"><X className="size-5" /></button>
               {placed !== null ? (
                 <div className="py-6 text-center">
                   <motion.div initial={{ scale: 0, rotate: -90 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 200, damping: 12 }}>
@@ -292,8 +348,18 @@ export function StoreSite({
                   <h3 className={cn("mt-4 text-2xl font-bold", FONT[d.font])}>Order placed!</h3>
                   <p className="mt-1" style={{ color: t.muted }}>Your order number is</p>
                   <p className="mt-2 text-5xl font-bold" style={{ color: d.accent }}>#{placed}</p>
-                  <p className="mt-4 text-sm" style={{ color: t.muted }}>We’ve sent it to the kitchen. Sit back and relax ✨</p>
+                  <p className="mt-4 text-sm" style={{ color: t.muted }}>We’ve sent it to the kitchen. Track it live below ✨</p>
+                  {tracker.orders.length > 0 && (
+                    <div className="mt-5 text-left">
+                      <TrackerList store={store} orders={tracker.orders} allDone={tracker.allDone} theme={t} primary={d.primary} accent={d.accent} />
+                    </div>
+                  )}
                 </div>
+              ) : trackOpen ? (
+                <>
+                  <h3 className={cn("mb-4 text-xl font-bold", FONT[d.font])}>Your orders{tableLabel ? ` · ${spotFor(store.business_type).Noun} ${tableLabel}` : ""}</h3>
+                  <TrackerList store={store} orders={tracker.orders} allDone={tracker.allDone} theme={t} primary={d.primary} accent={d.accent} />
+                </>
               ) : (
                 <>
                   <h3 className={cn("text-xl font-bold", FONT[d.font])}>Your order{tableLabel ? ` · ${spotFor(store.business_type).Noun} ${tableLabel}` : ""}</h3>

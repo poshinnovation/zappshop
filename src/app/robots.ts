@@ -8,7 +8,7 @@ export default function robots(): MetadataRoute.Robots {
         userAgent: "*",
         allow: "/",
         // Private portals: nothing useful for search engines here.
-        disallow: ["/dashboard", "/admin", "/api/"],
+        disallow: ["/dashboard", "/admin", "/kitchen", "/api/"],
       },
     ],
     sitemap: `${SITE.url}/sitemap.xml`,

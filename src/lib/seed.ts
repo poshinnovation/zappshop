@@ -17,6 +17,8 @@ export type DemoDB = {
   tables: DiningTable[];
   orders: Order[];
   invoices: Invoice[];
+  /** storeId → kitchen code (demo mode only) */
+  kitchen?: Record<string, string>;
 };
 
 export function defaultDesign(name: string, overrides: Partial<StoreDesign> = {}): StoreDesign {

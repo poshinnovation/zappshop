@@ -1,9 +1,10 @@
 "use client";
 
-import { ExternalLink, Home, LayoutGrid, Palette, QrCode, Receipt, Settings, ShieldCheck, UtensilsCrossed } from "lucide-react";
+import { ChefHat, ExternalLink, Home, LayoutGrid, Palette, QrCode, Receipt, Settings, ShieldCheck, UtensilsCrossed } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { OrderAlerts } from "@/components/portal/OrderAlerts";
 import { Shell, type NavItem } from "@/components/portal/Shell";
 import { StoreContext } from "@/components/portal/StoreContext";
 import { Badge, Button, Card, errMsg, Field, Input, Logo, Spinner, toast } from "@/components/ui";
@@ -14,6 +15,7 @@ import { BUSINESS_TYPES, cn, PLANS } from "@/lib/utils";
 const NAV: NavItem[] = [
   { href: "/dashboard", label: "Overview", icon: Home, exact: true },
   { href: "/dashboard/orders", label: "Live orders", icon: LayoutGrid },
+  { href: "/dashboard/kitchen", label: "Kitchen & staff", icon: ChefHat },
   { href: "/dashboard/billing", label: "Quick Bill", icon: Receipt },
   { href: "/dashboard/menu", label: "Menu & products", icon: UtensilsCrossed },
   { href: "/dashboard/design", label: "Design & website", icon: Palette },
@@ -116,6 +118,7 @@ export function DashboardGate({ children }: { children: ReactNode }) {
         }
         topRight={
           <>
+            <OrderAlerts store={store} />
             {store.status === "suspended" && <Badge tone="red">Suspended</Badge>}
             <Badge tone={store.plan === "free" ? "gray" : "purple"}>{plan.name} plan</Badge>
             <Link href={`/s/${store.slug}`} target="_blank">
