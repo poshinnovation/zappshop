@@ -1,0 +1,334 @@
+"use client";
+
+import { AnimatePresence, motion, useScroll, useTransform } from "framer-motion";
+import { CheckCircle2, Clock, Loader2, MapPin, Minus, Phone, Plus, ShoppingBag, X } from "lucide-react";
+import { useMemo, useRef, useState, type CSSProperties } from "react";
+import { placeOrder } from "@/lib/api";
+import type { Category, Item, Line, SectionId, Store, ThemeId } from "@/lib/types";
+import { cn, inr, totals } from "@/lib/utils";
+import { itemEmoji } from "./emoji";
+
+const THEMES: Record<ThemeId, { bg: string; surface: string; text: string; muted: string; border: string; dark: boolean }> = {
+  blush: { bg: "#fdf2f8", surface: "#ffffff", text: "#1e293b", muted: "rgba(30,41,59,.55)", border: "rgba(30,41,59,.07)", dark: false },
+  violet: { bg: "#f3f4f6", surface: "#ffffff", text: "#1e293b", muted: "rgba(30,41,59,.55)", border: "rgba(30,41,59,.07)", dark: false },
+  midnight: { bg: "#1e293b", surface: "#273449", text: "#f8fafc", muted: "rgba(248,250,252,.6)", border: "rgba(255,255,255,.08)", dark: true },
+  minimal: { bg: "#ffffff", surface: "#f9fafb", text: "#111827", muted: "rgba(17,24,39,.55)", border: "rgba(17,24,39,.08)", dark: false },
+};
+
+export const THEME_LIST: { id: ThemeId; name: string; swatch: string[] }[] = [
+  { id: "blush", name: "Blush", swatch: ["#fdf2f8", "#f472b6", "#9333ea"] },
+  { id: "violet", name: "Violet", swatch: ["#f3f4f6", "#9333ea", "#f472b6"] },
+  { id: "midnight", name: "Midnight", swatch: ["#1e293b", "#f472b6", "#d8b4fe"] },
+  { id: "minimal", name: "Minimal", swatch: ["#ffffff", "#1e293b", "#f472b6"] },
+];
+
+const FONT = { sans: "font-sans", serif: "font-serif", modern: "font-display" } as const;
+
+export function StoreSite({
+  store,
+  categories,
+  items,
+  tableLabel = null,
+  preview = false,
+}: {
+  store: Store;
+  categories: Category[];
+  items: Item[];
+  tableLabel?: string | null;
+  preview?: boolean;
+}) {
+  const d = store.design;
+  const t = THEMES[d.theme] ?? THEMES.blush;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const { scrollY } = useScroll(preview ? { container: scrollRef } : undefined);
+  const coverY = useTransform(scrollY, [0, 400], [0, 120]);
+  const heroOpacity = useTransform(scrollY, [0, 300], [1, 0.3]);
+
+  const [activeCat, setActiveCat] = useState<string>("all");
+  const [cart, setCart] = useState<Line[]>([]);
+  const [checkout, setCheckout] = useState(false);
+  const [form, setForm] = useState({ name: "", phone: "", note: "" });
+  const [placing, setPlacing] = useState(false);
+  const [placed, setPlaced] = useState<number | null>(null);
+  const [error, setError] = useState("");
+
+  const visibleItems = items.filter((i) => i.available || preview);
+  const cats = useMemo(() => categories.filter((c) => visibleItems.some((i) => i.category_id === c.id)), [categories, visibleItems]);
+  const uncategorised = visibleItems.filter((i) => !i.category_id);
+  const groups = [
+    ...cats.map((c) => ({ id: c.id, name: c.name, items: visibleItems.filter((i) => i.category_id === c.id) })),
+    ...(uncategorised.length ? [{ id: "other", name: "More", items: uncategorised }] : []),
+  ].filter((g) => activeCat === "all" || g.id === activeCat);
+
+  const count = cart.reduce((s, l) => s + l.qty, 0);
+  const sum = totals(cart, store.tax_rate);
+  const canOrder = store.status === "active";
+
+  function addToCart(it: Item, delta: number) {
+    setCart((c) => {
+      const ex = c.find((l) => l.item_id === it.id);
+      if (!ex) return delta > 0 ? [...c, { item_id: it.id, name: it.name, price: it.price, qty: 1 }] : c;
+      return c.map((l) => (l.item_id === it.id ? { ...l, qty: l.qty + delta } : l)).filter((l) => l.qty > 0);
+    });
+  }
+  const qtyOf = (id: string) => cart.find((l) => l.item_id === id)?.qty ?? 0;
+
+  async function submit() {
+    if (preview) return;
+    setPlacing(true);
+    setError("");
+    try {
+      const n = await placeOrder({ storeId: store.id, tableLabel, customerName: form.name, customerPhone: form.phone, note: form.note, lines: cart });
+      setPlaced(n);
+      setCart([]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not place order");
+    } finally {
+      setPlacing(false);
+    }
+  }
+
+  const style = { "--p": d.primary, "--a": d.accent, background: t.bg, color: t.text } as CSSProperties;
+  const gradient = `linear-gradient(120deg, ${d.primary}, ${d.accent})`;
+
+  const sections: Record<SectionId, React.ReactNode> = {
+    hero: (
+      <section key="hero" className="relative overflow-hidden">
+        <motion.div style={{ y: coverY, background: d.coverImage ? undefined : gradient }} className="absolute inset-0 -bottom-32">
+          {d.coverImage && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={d.coverImage} alt="" className="size-full object-cover" />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/20 to-black/50" />
+        </motion.div>
+        {!d.coverImage && (
+          <>
+            <motion.div animate={{ y: [0, -14, 0], rotate: [0, 8, 0] }} transition={{ repeat: Infinity, duration: 7 }} className="absolute -right-10 -top-10 size-48 rounded-[3rem] bg-white/15" />
+            <motion.div animate={{ y: [0, 12, 0] }} transition={{ repeat: Infinity, duration: 5 }} className="absolute -bottom-12 left-6 size-32 rounded-full bg-white/10" />
+          </>
+        )}
+        <motion.div style={{ opacity: heroOpacity }} className={cn("relative px-6 pb-14 text-white", preview ? "pt-12" : "pt-20")}>
+          <div className="mx-auto max-w-3xl">
+            {d.logo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={d.logo} alt="" className="mb-4 size-16 rounded-2xl object-cover shadow-xl ring-4 ring-white/40" />
+            ) : (
+              <span className="mb-4 grid size-16 place-items-center rounded-2xl bg-white/20 text-2xl font-bold backdrop-blur ring-1 ring-white/40">{store.name[0]}</span>
+            )}
+            {tableLabel && <span className="mb-3 inline-block rounded-full bg-white/25 px-3 py-1 text-xs font-bold backdrop-blur">📍 Table {tableLabel}</span>}
+            <h1 className={cn("text-4xl font-bold leading-tight drop-shadow sm:text-5xl", FONT[d.font])}>{d.heroTitle || store.name}</h1>
+            <p className="mt-2 max-w-xl text-white/90">{d.heroSubtitle}</p>
+          </div>
+        </motion.div>
+      </section>
+    ),
+    menu: (
+      <section key="menu" className="mx-auto max-w-3xl px-4 py-6">
+        <div className="sticky top-0 z-10 -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 py-3 scrollbar-none" style={{ background: t.bg }}>
+          {[{ id: "all", name: "All" }, ...cats, ...(uncategorised.length ? [{ id: "other", name: "More" }] : [])].map((c) => (
+            <button
+              key={c.id}
+              onClick={() => setActiveCat(c.id)}
+              className="relative shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition"
+              style={{ color: activeCat === c.id ? "#fff" : t.text, background: activeCat === c.id ? undefined : t.surface, boxShadow: `inset 0 0 0 1px ${t.border}` }}
+            >
+              {activeCat === c.id && <motion.span layoutId={`chip-${store.id}-${preview}`} className="absolute inset-0 rounded-full" style={{ background: gradient }} />}
+              <span className="relative">{c.name}</span>
+            </button>
+          ))}
+        </div>
+        {groups.length === 0 && <p className="py-16 text-center" style={{ color: t.muted }}>The menu is being prepared. Check back soon!</p>}
+        {groups.map((g) => (
+          <div key={g.id} className="mb-8">
+            <h2 className={cn("mb-3 text-xl font-bold", FONT[d.font])}>{g.name}</h2>
+            <div className={cn("grid gap-3", d.layout === "grid" && !preview && "sm:grid-cols-2")}>
+              {g.items.map((it, i) => {
+                const q = qtyOf(it.id);
+                return (
+                  <motion.div
+                    key={it.id}
+                    initial={{ opacity: 0, y: 20 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, root: preview ? scrollRef : undefined }}
+                    transition={{ delay: (i % 4) * 0.05 }}
+                    className={cn("flex gap-3 rounded-2xl p-3 transition hover:-translate-y-0.5", !it.available && "opacity-50")}
+                    style={{ background: t.surface, boxShadow: `0 0 0 1px ${t.border}, 0 6px 20px -12px rgba(147,51,234,.25)` }}
+                  >
+                    {d.showImages &&
+                      (it.image_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={it.image_url} alt="" className="size-20 shrink-0 rounded-xl object-cover" />
+                      ) : (
+                        <span className="grid size-20 shrink-0 place-items-center rounded-xl text-4xl" style={{ background: t.dark ? "rgba(255,255,255,.06)" : `${d.primary}18` }}>{itemEmoji(it.name)}</span>
+                      ))}
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <p className="font-bold leading-tight">
+                        {it.is_veg !== null && <span className={cn("mr-1.5 inline-block size-2.5 rounded-sm", it.is_veg ? "bg-emerald-500" : "bg-red-500")} />}
+                        {it.name}
+                      </p>
+                      <p className="mt-0.5 line-clamp-2 text-xs" style={{ color: t.muted }}>{it.description}</p>
+                      <div className="mt-auto flex items-center justify-between pt-2">
+                        {d.showPrices ? <span className="font-bold" style={{ color: t.dark ? d.accent === "#9333ea" ? "#d8b4fe" : d.accent : d.accent }}>{inr(it.price)}</span> : <span />}
+                        {!it.available ? (
+                          <span className="text-xs font-semibold" style={{ color: t.muted }}>Sold out</span>
+                        ) : canOrder && q === 0 ? (
+                          <motion.button whileTap={{ scale: 0.85 }} onClick={() => addToCart(it, 1)} className="rounded-xl px-3.5 py-1.5 text-xs font-bold text-white shadow-md" style={{ background: gradient }}>
+                            ADD
+                          </motion.button>
+                        ) : canOrder ? (
+                          <div className="flex items-center gap-2 rounded-xl px-1 py-0.5 text-white" style={{ background: gradient }}>
+                            <button className="p-1" onClick={() => addToCart(it, -1)} aria-label="Remove one"><Minus className="size-3.5" /></button>
+                            <motion.span key={q} initial={{ scale: 1.5 }} animate={{ scale: 1 }} className="w-4 text-center text-sm font-bold">{q}</motion.span>
+                            <button className="p-1" onClick={() => addToCart(it, 1)} aria-label="Add one"><Plus className="size-3.5" /></button>
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  </motion.div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </section>
+    ),
+    about: (
+      <section key="about" className="mx-auto max-w-3xl px-4 py-6">
+        <div className="rounded-3xl p-6" style={{ background: t.surface, boxShadow: `0 0 0 1px ${t.border}` }}>
+          <h2 className={cn("text-xl font-bold", FONT[d.font])}>About us</h2>
+          <p className="mt-2 whitespace-pre-line leading-relaxed" style={{ color: t.muted }}>{d.about}</p>
+        </div>
+      </section>
+    ),
+    gallery: (
+      <section key="gallery" className="mx-auto max-w-3xl px-4 py-6">
+        <h2 className={cn("mb-3 text-xl font-bold", FONT[d.font])}>Gallery</h2>
+        <div className="grid grid-cols-3 gap-2">
+          {(items.filter((i) => i.image_url).slice(0, 6).length ? items.filter((i) => i.image_url).slice(0, 6) : items.slice(0, 6)).map((it, i) => (
+            <motion.div key={it.id} whileHover={{ scale: 1.04, rotate: i % 2 ? 1.5 : -1.5 }} className="aspect-square overflow-hidden rounded-2xl" style={{ background: `${d.primary}22` }}>
+              {it.image_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={it.image_url} alt={it.name} className="size-full object-cover" />
+              ) : (
+                <span className="grid size-full place-items-center text-4xl">{itemEmoji(it.name)}</span>
+              )}
+            </motion.div>
+          ))}
+        </div>
+      </section>
+    ),
+    hours: (
+      <section key="hours" className="mx-auto max-w-3xl px-4 py-3">
+        <div className="flex items-center gap-3 rounded-2xl p-4" style={{ background: t.surface, boxShadow: `0 0 0 1px ${t.border}` }}>
+          <span className="grid size-10 place-items-center rounded-xl text-white" style={{ background: gradient }}><Clock className="size-5" /></span>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: t.muted }}>Opening hours</p>
+            <p className="font-semibold">{d.hours}</p>
+          </div>
+        </div>
+      </section>
+    ),
+    contact: (
+      <section key="contact" className="mx-auto max-w-3xl px-4 py-3 pb-8">
+        <div className="grid gap-3 sm:grid-cols-2">
+          {store.phone && (
+            <a href={`tel:${store.phone}`} className="flex items-center gap-3 rounded-2xl p-4" style={{ background: t.surface, boxShadow: `0 0 0 1px ${t.border}` }}>
+              <span className="grid size-10 place-items-center rounded-xl text-white" style={{ background: gradient }}><Phone className="size-5" /></span>
+              <span className="font-semibold">{store.phone}</span>
+            </a>
+          )}
+          {store.address && (
+            <a href={`https://maps.google.com/?q=${encodeURIComponent(store.address)}`} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-2xl p-4" style={{ background: t.surface, boxShadow: `0 0 0 1px ${t.border}` }}>
+              <span className="grid size-10 place-items-center rounded-xl text-white" style={{ background: gradient }}><MapPin className="size-5" /></span>
+              <span className="font-semibold">{store.address}</span>
+            </a>
+          )}
+        </div>
+      </section>
+    ),
+  };
+
+  return (
+    <div ref={scrollRef} style={style} className={cn("relative", preview ? "h-full overflow-y-auto scrollbar-none" : "min-h-screen")}>
+      {!canOrder && <div className="bg-red-500 px-4 py-2 text-center text-sm font-semibold text-white">This store is not taking orders right now.</div>}
+      {d.sections.filter((s) => s.enabled).map((s) => sections[s.id])}
+      <footer className="px-4 pb-28 pt-4 text-center text-xs" style={{ color: t.muted }}>
+        Powered by <b>ZappShop</b> ⚡
+      </footer>
+
+      <AnimatePresence>
+        {count > 0 && (
+          <motion.div initial={{ y: 100, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 100, opacity: 0 }} className="sticky bottom-4 z-20 mx-auto max-w-3xl px-4">
+            <button onClick={() => setCheckout(true)} className="flex w-full items-center justify-between rounded-2xl px-5 py-4 text-white shadow-2xl" style={{ background: "#1e293b" }}>
+              <span className="flex items-center gap-2 text-sm font-semibold">
+                <ShoppingBag className="size-5" /> {count} item{count > 1 ? "s" : ""} · {inr(sum.total)}
+              </span>
+              <span className="rounded-xl px-3 py-1.5 text-sm font-bold" style={{ background: gradient }}>View cart →</span>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {(checkout || placed !== null) && (
+          <motion.div className={cn("z-50 flex items-end justify-center sm:items-center", preview ? "absolute inset-0" : "fixed inset-0")} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => { setCheckout(false); setPlaced(null); }} />
+            <motion.div initial={{ y: 80 }} animate={{ y: 0 }} exit={{ y: 80 }} transition={{ type: "spring", stiffness: 300, damping: 30 }} className="relative max-h-[90%] w-full max-w-md overflow-y-auto rounded-t-3xl p-6 sm:rounded-3xl" style={{ background: t.surface, color: t.text }}>
+              <button className="absolute right-4 top-4 rounded-full p-1.5" style={{ color: t.muted }} onClick={() => { setCheckout(false); setPlaced(null); }} aria-label="Close"><X className="size-5" /></button>
+              {placed !== null ? (
+                <div className="py-6 text-center">
+                  <motion.div initial={{ scale: 0, rotate: -90 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 200, damping: 12 }}>
+                    <CheckCircle2 className="mx-auto size-20" style={{ color: d.primary }} />
+                  </motion.div>
+                  <h3 className={cn("mt-4 text-2xl font-bold", FONT[d.font])}>Order placed!</h3>
+                  <p className="mt-1" style={{ color: t.muted }}>Your order number is</p>
+                  <p className="mt-2 text-5xl font-bold" style={{ color: d.accent }}>#{placed}</p>
+                  <p className="mt-4 text-sm" style={{ color: t.muted }}>We’ve sent it to the kitchen. Sit back and relax ✨</p>
+                </div>
+              ) : (
+                <>
+                  <h3 className={cn("text-xl font-bold", FONT[d.font])}>Your order{tableLabel ? ` · Table ${tableLabel}` : ""}</h3>
+                  <div className="mt-4 space-y-2">
+                    {cart.map((l) => (
+                      <div key={l.item_id} className="flex items-center justify-between text-sm">
+                        <span><b>{l.qty}×</b> {l.name}</span>
+                        <span className="font-semibold">{inr(l.price * l.qty)}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="my-4 space-y-1 border-t pt-3 text-sm" style={{ borderColor: t.border }}>
+                    <div className="flex justify-between" style={{ color: t.muted }}><span>Subtotal</span><span>{inr(sum.subtotal)}</span></div>
+                    <div className="flex justify-between" style={{ color: t.muted }}><span>Tax ({store.tax_rate}%)</span><span>{inr(sum.tax)}</span></div>
+                    <div className="flex justify-between text-lg font-bold"><span>Total</span><span>{inr(sum.total)}</span></div>
+                  </div>
+                  <div className="space-y-2">
+                    {(["name", "phone", "note"] as const).map((k) => (
+                      <input
+                        key={k}
+                        value={form[k]}
+                        onChange={(e) => setForm({ ...form, [k]: e.target.value })}
+                        placeholder={k === "name" ? "Your name (optional)" : k === "phone" ? "Phone / WhatsApp (optional)" : "Any special request?"}
+                        className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none"
+                        style={{ background: t.bg, color: t.text, boxShadow: `inset 0 0 0 1px ${t.border}` }}
+                      />
+                    ))}
+                  </div>
+                  {error && <p className="mt-3 text-sm text-red-500">{error}</p>}
+                  <button
+                    disabled={placing || preview}
+                    onClick={submit}
+                    className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 font-bold text-white shadow-lg disabled:opacity-60"
+                    style={{ background: gradient }}
+                  >
+                    {placing && <Loader2 className="size-4 animate-spin" />}
+                    {preview ? "Ordering is off in preview" : `Place order · ${inr(sum.total)}`}
+                  </button>
+                </>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

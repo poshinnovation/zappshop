@@ -1,0 +1,108 @@
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
+import type { Line, PlanId } from "./types";
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
+
+export function inr(n: number) {
+  return "₹" + (Math.round(n * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+}
+
+export function slugify(s: string) {
+  return s
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+}
+
+export function uid() {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  return Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
+
+export function totals(lines: Line[], taxRate: number, discount = 0) {
+  const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
+  const taxable = Math.max(0, subtotal - discount);
+  const tax = Math.round(taxable * taxRate) / 100;
+  return { subtotal, tax, total: Math.round((taxable + tax) * 100) / 100 };
+}
+
+export function timeAgo(iso: string) {
+  const s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+export function daysUntil(iso: string) {
+  return Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000);
+}
+
+export function isToday(iso: string) {
+  return new Date(iso).toDateString() === new Date().toDateString();
+}
+
+export const PLANS: Record<
+  PlanId,
+  { name: string; price: number; items: number; tables: number; features: string[] }
+> = {
+  free: {
+    name: "Free",
+    price: 0,
+    items: 30,
+    tables: 3,
+    features: ["Quick Bill", "30 menu items", "3 QR tables", "Store website"],
+  },
+  starter: {
+    name: "Starter",
+    price: 299,
+    items: 200,
+    tables: 20,
+    features: ["Everything in Free", "200 menu items", "20 QR tables", "Live order screen", "WhatsApp bills"],
+  },
+  pro: {
+    name: "Pro",
+    price: 799,
+    items: Infinity,
+    tables: Infinity,
+    features: ["Everything in Starter", "Unlimited items & tables", "Staff accounts", "Advanced reports", "Custom domain"],
+  },
+};
+
+export const BUSINESS_TYPES: { id: string; label: string; emoji: string }[] = [
+  { id: "restaurant", label: "Restaurant", emoji: "🍽️" },
+  { id: "cafe", label: "Café", emoji: "☕" },
+  { id: "hotel", label: "Hotel", emoji: "🏨" },
+  { id: "retail", label: "Retail shop", emoji: "🛍️" },
+  { id: "grocery", label: "Grocery / Kirana", emoji: "🛒" },
+  { id: "salon", label: "Salon & spa", emoji: "💇" },
+  { id: "pharmacy", label: "Pharmacy", emoji: "💊" },
+  { id: "other", label: "Other", emoji: "✨" },
+];
+
+/** Resize an image file in the browser and return a compact JPEG data URL. */
+export function fileToDataUrl(file: File, max = 800): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.8));
+      };
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
+}

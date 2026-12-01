@@ -1,0 +1,276 @@
+-- =====================================================================
+-- ZappShop database schema for Supabase
+-- Run this whole file once in: Supabase Dashboard → SQL Editor → New query
+-- =====================================================================
+
+create extension if not exists "pgcrypto";
+
+-- ---------------------------------------------------------------------
+-- Profiles (one row per auth user)
+-- ---------------------------------------------------------------------
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text not null,
+  full_name text not null default '',
+  role text not null default 'owner' check (role in ('owner','staff','super_admin')),
+  status text not null default 'active' check (status in ('active','blocked')),
+  created_at timestamptz not null default now(),
+  last_login_at timestamptz
+);
+
+-- Create a profile automatically when someone signs up
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, email, full_name)
+  values (new.id, new.email, coalesce(new.raw_user_meta_data->>'full_name', ''));
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+create or replace function public.is_super_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and role = 'super_admin');
+$$;
+
+-- ---------------------------------------------------------------------
+-- Stores
+-- ---------------------------------------------------------------------
+create table if not exists public.stores (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references public.profiles(id) on delete cascade,
+  name text not null,
+  slug text not null unique,
+  business_type text not null default 'restaurant',
+  phone text not null default '',
+  address text not null default '',
+  tax_rate numeric not null default 5,
+  upi_id text not null default '',
+  plan text not null default 'free' check (plan in ('free','starter','pro')),
+  plan_expires_at timestamptz,
+  status text not null default 'active' check (status in ('active','suspended')),
+  design jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists stores_owner_idx on public.stores(owner_id);
+
+create or replace function public.owns_store(sid uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.stores where id = sid and owner_id = auth.uid()) or public.is_super_admin();
+$$;
+
+-- ---------------------------------------------------------------------
+-- Menu
+-- ---------------------------------------------------------------------
+create table if not exists public.categories (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.stores(id) on delete cascade,
+  name text not null,
+  sort int not null default 0
+);
+create index if not exists categories_store_idx on public.categories(store_id);
+
+create table if not exists public.items (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.stores(id) on delete cascade,
+  category_id uuid references public.categories(id) on delete set null,
+  name text not null,
+  description text not null default '',
+  price numeric not null default 0 check (price >= 0),
+  image_url text not null default '',
+  is_veg boolean,
+  available boolean not null default true,
+  sort int not null default 0
+);
+create index if not exists items_store_idx on public.items(store_id);
+
+create table if not exists public.tables (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.stores(id) on delete cascade,
+  label text not null,
+  unique (store_id, label)
+);
+
+-- ---------------------------------------------------------------------
+-- Orders & invoices
+-- ---------------------------------------------------------------------
+create table if not exists public.orders (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.stores(id) on delete cascade,
+  number int not null default 0,
+  table_label text,
+  customer_name text not null default '',
+  customer_phone text not null default '',
+  note text not null default '',
+  lines jsonb not null default '[]'::jsonb,
+  subtotal numeric not null default 0,
+  tax numeric not null default 0,
+  total numeric not null default 0,
+  status text not null default 'new' check (status in ('new','preparing','ready','served','cancelled')),
+  created_at timestamptz not null default now()
+);
+create index if not exists orders_store_idx on public.orders(store_id, created_at desc);
+
+create table if not exists public.invoices (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.stores(id) on delete cascade,
+  number int not null default 0,
+  customer_name text not null default '',
+  customer_phone text not null default '',
+  lines jsonb not null default '[]'::jsonb,
+  subtotal numeric not null default 0,
+  discount numeric not null default 0,
+  tax numeric not null default 0,
+  total numeric not null default 0,
+  payment_mode text not null default 'cash' check (payment_mode in ('cash','upi','card')),
+  created_at timestamptz not null default now()
+);
+create index if not exists invoices_store_idx on public.invoices(store_id, created_at desc);
+
+-- Per-store running numbers
+create or replace function public.next_invoice_number()
+returns trigger language plpgsql as $$
+begin
+  select coalesce(max(number), 1000) + 1 into new.number from public.invoices where store_id = new.store_id;
+  return new;
+end $$;
+drop trigger if exists invoices_number on public.invoices;
+create trigger invoices_number before insert on public.invoices
+  for each row execute function public.next_invoice_number();
+
+-- Customers place orders through this function: prices are taken from the
+-- database (not from the browser), so totals can't be tampered with.
+create or replace function public.place_order(
+  p_store_id uuid, p_table text, p_name text, p_phone text, p_note text, p_lines jsonb
+) returns int language plpgsql security definer set search_path = public as $$
+declare
+  v_store public.stores;
+  v_lines jsonb := '[]'::jsonb;
+  v_sub numeric := 0;
+  v_line jsonb;
+  v_item public.items;
+  v_qty int;
+  v_number int;
+begin
+  select * into v_store from public.stores where id = p_store_id;
+  if v_store is null or v_store.status <> 'active' then
+    raise exception 'This store is not taking orders right now.';
+  end if;
+  if jsonb_array_length(p_lines) = 0 or jsonb_array_length(p_lines) > 50 then
+    raise exception 'Invalid order';
+  end if;
+  for v_line in select * from jsonb_array_elements(p_lines) loop
+    v_qty := greatest(1, least(50, (v_line->>'qty')::int));
+    select * into v_item from public.items where id = (v_line->>'item_id')::uuid and store_id = p_store_id and available;
+    if v_item is null then raise exception 'An item in your cart is no longer available.'; end if;
+    v_lines := v_lines || jsonb_build_object('item_id', v_item.id, 'name', v_item.name, 'price', v_item.price, 'qty', v_qty);
+    v_sub := v_sub + v_item.price * v_qty;
+  end loop;
+  select coalesce(max(number), 100) + 1 into v_number from public.orders where store_id = p_store_id;
+  insert into public.orders (store_id, number, table_label, customer_name, customer_phone, note, lines, subtotal, tax, total)
+  values (p_store_id, v_number, left(p_table, 20), left(coalesce(p_name, ''), 80), left(coalesce(p_phone, ''), 20), left(coalesce(p_note, ''), 300),
+          v_lines, v_sub, round(v_sub * v_store.tax_rate / 100, 2), v_sub + round(v_sub * v_store.tax_rate / 100, 2));
+  return v_number;
+end $$;
+grant execute on function public.place_order(uuid, text, text, text, text, jsonb) to anon, authenticated;
+
+-- Owners can't change their own role/status, plan, or store status — only a super admin can.
+create or replace function public.protect_profile()
+returns trigger language plpgsql as $$
+begin
+  if not public.is_super_admin() and (new.role <> old.role or new.status <> old.status) then
+    raise exception 'Not allowed';
+  end if;
+  return new;
+end $$;
+drop trigger if exists profiles_protect on public.profiles;
+create trigger profiles_protect before update on public.profiles
+  for each row execute function public.protect_profile();
+
+create or replace function public.protect_store()
+returns trigger language plpgsql as $$
+begin
+  if tg_op = 'INSERT' then
+    if not public.is_super_admin() then
+      new.plan := 'free'; new.plan_expires_at := null; new.status := 'active';
+    end if;
+  elsif not public.is_super_admin() and (new.plan <> old.plan or new.status <> old.status
+        or new.plan_expires_at is distinct from old.plan_expires_at or new.owner_id <> old.owner_id) then
+    raise exception 'Not allowed';
+  end if;
+  return new;
+end $$;
+drop trigger if exists stores_protect on public.stores;
+create trigger stores_protect before insert or update on public.stores
+  for each row execute function public.protect_store();
+
+-- ---------------------------------------------------------------------
+-- Row Level Security
+-- ---------------------------------------------------------------------
+alter table public.profiles enable row level security;
+alter table public.stores enable row level security;
+alter table public.categories enable row level security;
+alter table public.items enable row level security;
+alter table public.tables enable row level security;
+alter table public.orders enable row level security;
+alter table public.invoices enable row level security;
+
+drop policy if exists "profiles read" on public.profiles;
+create policy "profiles read" on public.profiles for select using (id = auth.uid() or public.is_super_admin());
+drop policy if exists "profiles update" on public.profiles;
+create policy "profiles update" on public.profiles for update using (id = auth.uid() or public.is_super_admin());
+
+drop policy if exists "stores public read" on public.stores;
+create policy "stores public read" on public.stores for select using (true);
+drop policy if exists "stores insert own" on public.stores;
+create policy "stores insert own" on public.stores for insert with check (owner_id = auth.uid());
+drop policy if exists "stores update own" on public.stores;
+create policy "stores update own" on public.stores for update using (owner_id = auth.uid() or public.is_super_admin());
+drop policy if exists "stores delete admin" on public.stores;
+create policy "stores delete admin" on public.stores for delete using (public.is_super_admin());
+
+-- Menu: anyone can read (public menu), only the owner can change
+do $$
+declare t text;
+begin
+  foreach t in array array['categories','items'] loop
+    execute format('drop policy if exists "%1$s public read" on public.%1$s', t);
+    execute format('create policy "%1$s public read" on public.%1$s for select using (true)', t);
+    execute format('drop policy if exists "%1$s owner write" on public.%1$s', t);
+    execute format('create policy "%1$s owner write" on public.%1$s for all using (public.owns_store(store_id)) with check (public.owns_store(store_id))', t);
+  end loop;
+  foreach t in array array['tables','orders','invoices'] loop
+    execute format('drop policy if exists "%1$s owner all" on public.%1$s', t);
+    execute format('create policy "%1$s owner all" on public.%1$s for all using (public.owns_store(store_id)) with check (public.owns_store(store_id))', t);
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Realtime (live order screen)
+-- ---------------------------------------------------------------------
+do $$ begin
+  alter publication supabase_realtime add table public.orders;
+exception when duplicate_object then null; end $$;
+
+-- ---------------------------------------------------------------------
+-- Image storage bucket
+-- ---------------------------------------------------------------------
+insert into storage.buckets (id, name, public) values ('media', 'media', true)
+on conflict (id) do nothing;
+
+drop policy if exists "media public read" on storage.objects;
+create policy "media public read" on storage.objects for select using (bucket_id = 'media');
+drop policy if exists "media owner upload" on storage.objects;
+create policy "media owner upload" on storage.objects for insert to authenticated
+  with check (bucket_id = 'media' and public.owns_store(((storage.foldername(name))[1])::uuid));
+drop policy if exists "media owner delete" on storage.objects;
+create policy "media owner delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'media' and public.owns_store(((storage.foldername(name))[1])::uuid));
+
+-- ---------------------------------------------------------------------
+-- After you sign up on the site, make yourself super admin:
+--   update public.profiles set role = 'super_admin' where email = 'YOUR_EMAIL';
+-- ---------------------------------------------------------------------

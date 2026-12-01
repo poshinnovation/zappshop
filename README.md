@@ -1,36 +1,82 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ZappShop ⚡
 
-## Getting Started
+QR menus, table ordering, quick billing and store websites — one platform for restaurants, hotels, cafés, retail and every kind of shop.
 
-First, run the development server:
+**Stack:** Next.js 16 · React 19 · TypeScript · Tailwind CSS 4 · Framer Motion · React Three Fiber (3D) · Supabase (Postgres, Auth, Storage, Realtime)
+
+## What's inside
+
+| Area | URL (local) | Who |
+|---|---|---|
+| Marketing site (3D hero, parallax, scroll animations) | `/` | Everyone |
+| Sign up / log in | `/signup`, `/login` | Store owners |
+| Store owner portal | `/dashboard` | Owners: overview, live orders, Quick Bill, menu & products, design & website builder, QR codes, settings |
+| Super admin portal | `/admin` | You: platform stats, stores (plan, renewals, suspend, open their dashboard), users (block, password reset), subscriptions |
+| Public store website + QR menu | `/s/<store-link>?table=T1` | Customers |
+
+In production, the subdomains map automatically (see `src/proxy.ts`):
+`app.zappshop.com` → owner portal, `admin.zappshop.com` → super admin, `<store>.zappshop.com` → store website.
+
+## Run locally
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3005 (port 3005, so it doesn't clash with other apps on 3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Demo mode (no database needed)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Without Supabase keys, the app runs in **demo mode**: data is saved in your browser with sample stores. On the login page, use **Store owner** or **Super admin** to explore. **Reset demo data** restores the samples.
 
-## Learn More
+## Connect the real database (Supabase, free plan)
 
-To learn more about Next.js, take a look at the following resources:
+1. Create a free project at https://supabase.com (pick the Mumbai region for India).
+2. In the dashboard, open **SQL Editor → New query**, paste all of `supabase/schema.sql`, and click **Run**.
+3. Open **Project Settings → API** and copy the **Project URL** and the **anon public** key.
+4. Copy `.env.example` to `.env.local` and fill in:
+   ```
+   NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ...
+   NEXT_PUBLIC_ROOT_DOMAIN=localhost:3005
+   ```
+5. Restart `npm run dev`, then sign up at `/signup`.
+6. Make yourself super admin: in the SQL Editor, run
+   ```sql
+   update public.profiles set role = 'super_admin' where email = 'you@example.com';
+   ```
+7. Optional: in **Authentication → Providers → Email**, turn off "Confirm email" while testing.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Security: every table has Row Level Security. Owners only see their own store. Customers place orders through a database function that re-checks prices. Only a super admin can change plans or suspend stores.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Deploy to Vercel
 
-## Deploy on Vercel
+1. Push this repo to GitHub.
+2. In Vercel, click **Add New → Project**, import the repo, and add the three env variables (set `NEXT_PUBLIC_ROOT_DOMAIN=zappshop.com`).
+3. Add your domain in Vercel → **Domains**: `zappshop.com` and `*.zappshop.com` (wildcard subdomains need the domain's nameservers pointed to Vercel).
+4. In Supabase → **Authentication → URL Configuration**, set the Site URL to `https://app.zappshop.com`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Project map
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+src/
+  app/                 routes (landing, login, signup, dashboard/*, admin/*, s/[slug])
+  components/
+    landing/           marketing site + 3D scene
+    portal/            sidebar shell, auth gates
+    store/StoreSite    the public store website (also used for the live design preview)
+    ui.tsx             buttons, cards, modals, toasts…
+  lib/
+    api.ts             all data access (demo ↔ Supabase)
+    types.ts, utils.ts (plans & prices live here), seed.ts (demo data)
+  proxy.ts             subdomain routing
+supabase/schema.sql    database tables, security policies, functions
+```
+
+## Next steps
+
+- Razorpay subscriptions for automatic plan upgrades and renewals
+- Staff accounts with roles
+- WhatsApp Business API for automatic bill and order messages
+- Inventory and stock alerts for retail

@@ -1,0 +1,155 @@
+"use client";
+
+import { motion } from "framer-motion";
+import { ArrowRight, Bell, Copy, IndianRupee, Palette, QrCode, Receipt, ShoppingBag, UtensilsCrossed } from "lucide-react";
+import Link from "next/link";
+import { useStore } from "@/components/portal/StoreContext";
+import { QrImage, storeUrl } from "@/components/QR";
+import { Badge, Card, PageHeader, StatCard, toast } from "@/components/ui";
+import { listInvoices, listItems, listOrders } from "@/lib/api";
+import { useAsync, useLive } from "@/lib/hooks";
+import { inr, isToday, timeAgo } from "@/lib/utils";
+
+const statusTone = { new: "pink", preparing: "amber", ready: "green", served: "gray", cancelled: "red" } as const;
+
+export default function Overview() {
+  const { store, me } = useStore();
+  const { data, reload } = useAsync(
+    async () => {
+      const [orders, invoices, items] = await Promise.all([listOrders(store.id), listInvoices(store.id), listItems(store.id)]);
+      return { orders, invoices, items };
+    },
+    [store.id],
+  );
+  useLive(store.id, reload);
+
+  const orders = data?.orders ?? [];
+  const invoices = data?.invoices ?? [];
+  const todayInv = invoices.filter((i) => isToday(i.created_at));
+  const todayOrders = orders.filter((o) => isToday(o.created_at));
+  const revenue = todayInv.reduce((s, i) => s + i.total, 0) + todayOrders.filter((o) => o.status === "served").reduce((s, o) => s + o.total, 0);
+  const active = orders.filter((o) => ["new", "preparing", "ready"].includes(o.status)).length;
+
+  const days = Array.from({ length: 7 }, (_, k) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - k));
+    const key = d.toDateString();
+    const total = invoices.filter((i) => new Date(i.created_at).toDateString() === key).reduce((s, i) => s + i.total, 0);
+    return { label: d.toLocaleDateString("en-IN", { weekday: "short" }), total };
+  });
+  const max = Math.max(1, ...days.map((d) => d.total));
+  const url = storeUrl(store.slug);
+  const hour = new Date().getHours();
+
+  return (
+    <div>
+      <PageHeader
+        title={`Good ${hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening"}, ${(me.full_name || "there").split(" ")[0]} 👋`}
+        subtitle={`Here’s what’s happening at ${store.name} today.`}
+      />
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard label="Today’s sales" value={inr(revenue)} icon={<IndianRupee className="size-5" />} tone="pink" />
+        <StatCard label="Orders today" value={String(todayOrders.length)} icon={<ShoppingBag className="size-5" />} tone="purple" />
+        <StatCard label="Active orders" value={String(active)} icon={<Bell className="size-5" />} tone="green" />
+        <StatCard label="Menu items" value={String(data?.items.length ?? 0)} icon={<UtensilsCrossed className="size-5" />} tone="ink" />
+      </div>
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-3">
+        <Card className="xl:col-span-2">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="font-display text-lg font-bold">Sales this week</h2>
+              <p className="text-sm text-ink/50">From Quick Bill invoices</p>
+            </div>
+            <p className="font-display text-2xl font-bold text-gradient">{inr(days.reduce((s, d) => s + d.total, 0))}</p>
+          </div>
+          <div className="mt-8 flex h-56 items-end gap-3">
+            {days.map((d, i) => (
+              <div key={d.label + i} className="group flex h-full flex-1 flex-col items-center gap-2">
+                <span className="text-[11px] font-semibold text-ink/0 transition group-hover:text-ink/70">{inr(d.total)}</span>
+                <div className="flex w-full flex-1 items-end">
+                  <motion.div
+                    initial={{ height: 0 }}
+                    animate={{ height: `${Math.max(2, (d.total / max) * 100)}%` }}
+                    transition={{ delay: i * 0.06, type: "spring", stiffness: 90, damping: 16 }}
+                    className={`w-full rounded-xl ${i === 6 ? "bg-brand shadow-lg shadow-zpink/30" : "bg-zpurple-soft/60 group-hover:bg-zpurple-soft"}`}
+                  />
+                </div>
+                <span className="text-xs font-medium text-ink/50">{d.label}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="relative overflow-hidden">
+          <div className="absolute -right-10 -top-10 size-40 rounded-full bg-zpink-soft/40 blur-2xl" />
+          <h2 className="relative font-display text-lg font-bold">Your store link</h2>
+          <p className="relative text-sm text-ink/50">Share it or print the QR.</p>
+          <QrImage text={url} className="relative mx-auto mt-4 size-40 rounded-2xl ring-8 ring-zpink-50" />
+          <button
+            onClick={() => {
+              navigator.clipboard.writeText(url);
+              toast.success("Link copied");
+            }}
+            className="relative mt-4 flex w-full items-center justify-between gap-2 rounded-xl bg-mist px-3 py-2.5 text-left text-xs font-medium text-ink/70 hover:bg-zpink-50"
+          >
+            <span className="truncate">{url}</span>
+            <Copy className="size-4 shrink-0 text-zpurple" />
+          </button>
+        </Card>
+      </div>
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-3">
+        <Card className="xl:col-span-2">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="font-display text-lg font-bold">Recent orders</h2>
+            <Link href="/dashboard/orders" className="flex items-center gap-1 text-sm font-semibold text-zpurple hover:underline">
+              Open live board <ArrowRight className="size-4" />
+            </Link>
+          </div>
+          {orders.length === 0 ? (
+            <p className="py-10 text-center text-sm text-ink/45">No orders yet. Print your QR codes to start receiving orders.</p>
+          ) : (
+            <div className="divide-y divide-ink/5">
+              {orders.slice(0, 6).map((o) => (
+                <div key={o.id} className="flex items-center gap-4 py-3">
+                  <span className="grid size-10 place-items-center rounded-xl bg-zpink-50 font-display text-sm font-bold text-zpurple">{o.table_label ?? "—"}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold">#{o.number} · {o.lines.map((l) => `${l.qty}× ${l.name}`).join(", ")}</p>
+                    <p className="text-xs text-ink/45">{timeAgo(o.created_at)}{o.customer_name ? ` · ${o.customer_name}` : ""}</p>
+                  </div>
+                  <Badge tone={statusTone[o.status]}>{o.status}</Badge>
+                  <span className="w-20 text-right text-sm font-bold">{inr(o.total)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <Card>
+          <h2 className="mb-4 font-display text-lg font-bold">Quick actions</h2>
+          <div className="grid gap-3">
+            {[
+              { href: "/dashboard/billing", icon: Receipt, t: "Make a bill", d: "With or without products" },
+              { href: "/dashboard/menu", icon: UtensilsCrossed, t: "Add menu items", d: "Categories, prices, photos" },
+              { href: "/dashboard/design", icon: Palette, t: "Design your site", d: "Themes, colours, sections" },
+              { href: "/dashboard/qr", icon: QrCode, t: "Print table QRs", d: "One per table or room" },
+            ].map((a) => (
+              <Link key={a.href} href={a.href} className="group flex items-center gap-3 rounded-2xl border border-ink/5 p-3 transition hover:-translate-y-0.5 hover:border-zpurple-soft hover:shadow-lg hover:shadow-zpurple/10">
+                <span className="grid size-10 place-items-center rounded-xl bg-brand text-white shadow-md shadow-zpink/30 transition group-hover:rotate-[-6deg]">
+                  <a.icon className="size-5" />
+                </span>
+                <div className="flex-1">
+                  <p className="text-sm font-bold">{a.t}</p>
+                  <p className="text-xs text-ink/50">{a.d}</p>
+                </div>
+                <ArrowRight className="size-4 text-ink/30 transition group-hover:translate-x-1 group-hover:text-zpurple" />
+              </Link>
+            ))}
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}
