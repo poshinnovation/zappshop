@@ -83,8 +83,7 @@ export default function Terms() {
 
       <h2>9. Governing law</h2>
       <p>
-        These terms are governed by the laws of India. Disputes will first be discussed in good faith; if unresolved, the courts at {BUSINESS.jurisdiction}
-        , India will have jurisdiction.
+        These terms are governed by the laws of India. Disputes will first be discussed in good faith; if unresolved, the courts at {BUSINESS.jurisdiction}, India will have jurisdiction.
       </p>
 
       <h2>10. Changes to these terms</h2>

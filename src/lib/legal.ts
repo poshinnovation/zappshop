@@ -5,14 +5,14 @@
  */
 export const BUSINESS = {
   /** Name exactly as on your Razorpay KYC (your name if you're an individual / sole proprietor). */
-  legalName: "TODO_LEGAL_NAME",
+  legalName: "Sandeep Kaur",
   /** Brand customers see. */
   brand: "ZappShop",
-  email: "TODO_EMAIL",
-  phone: "TODO_PHONE",
-  address: "TODO_ADDRESS",
+  email: "sandeepkaurofficial99@gmail.com",
+  phone: "+91 78885 30243",
+  address: "House No. 1180, Guru Nanak Colony, Jalandhar Road, Batala, Punjab, India",
   /** City whose courts handle disputes. */
-  jurisdiction: "TODO_CITY",
+  jurisdiction: "Batala, Punjab",
   supportHours: "Monday to Saturday, 10:00 AM to 7:00 PM IST",
   /** Shown as "Last updated" on every policy page. */
   updated: "1 December 2026",
