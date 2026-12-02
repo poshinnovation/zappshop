@@ -4,6 +4,7 @@ import { motion, Reorder } from "framer-motion";
 import { Eye, EyeOff, GripVertical, Monitor, Save, Smartphone } from "lucide-react";
 import { useState } from "react";
 import { ImagePicker } from "@/components/ImagePicker";
+import { LogoOptions, LookPicker } from "@/components/portal/LookPicker";
 import { useStore } from "@/components/portal/StoreContext";
 import { StoreSite, THEME_LIST } from "@/components/store/StoreSite";
 import { Button, Card, errMsg, Field, Input, PageHeader, Textarea, toast, Toggle } from "@/components/ui";
@@ -93,6 +94,12 @@ export default function DesignPage() {
           </Card>
 
           <Card>
+            <h2 className="font-display font-bold">Menu look</h2>
+            <p className="mb-4 text-xs text-ink/50">How dishes appear to customers. Pick a quick look, then fine-tune.</p>
+            <LookPicker design={design} onChange={(patch) => setDesign((d) => ({ ...d, ...patch }))} />
+          </Card>
+
+          <Card>
             <h2 className="mb-3 font-display font-bold">Colours & font</h2>
             <div className="flex flex-wrap gap-2">
               {PALETTES.map(([p, a]) => (
@@ -116,7 +123,6 @@ export default function DesignPage() {
               ))}
             </div>
             <div className="mt-4 flex flex-wrap gap-5">
-              <Toggle checked={design.layout === "grid"} onChange={(v) => set("layout", v ? "grid" : "list")} label="Grid layout" />
               <Toggle checked={design.showImages} onChange={(v) => set("showImages", v)} label="Show photos" />
               <Toggle checked={design.showPrices} onChange={(v) => set("showPrices", v)} label="Show prices" />
             </div>
@@ -128,6 +134,7 @@ export default function DesignPage() {
               <ImagePicker storeId={store.id} value={design.logo} onChange={(v) => set("logo", v)} className="size-24" label="Logo" />
               <ImagePicker storeId={store.id} value={design.coverImage} onChange={(v) => set("coverImage", v)} className="h-24" label="Cover image" />
             </div>
+            <LogoOptions design={design} onChange={(patch) => setDesign((d) => ({ ...d, ...patch }))} />
             <div className="mt-4 space-y-3">
               <Field label="Headline"><Input value={design.heroTitle} onChange={(e) => set("heroTitle", e.target.value)} /></Field>
               <Field label="Tagline"><Input value={design.heroSubtitle} onChange={(e) => set("heroSubtitle", e.target.value)} /></Field>

@@ -44,7 +44,25 @@ export type StoreDesign = {
   about: string;
   hours: string;
   sections: { id: SectionId; enabled: boolean }[];
+  /* ---- Menu look (all optional; see designOf() for defaults) ---- */
+  /** classic = photo beside text · grid = tiles · showcase = big photos · compact = text menu */
+  menuStyle?: MenuStyle;
+  imageShape?: ImageShape;
+  /** none · lift (rises on touch) · tilt (3D tilt + shine) · glass (frosted 3D glass) · float (gently floating) */
+  cardEffect?: CardEffect;
+  /** How items appear while scrolling. */
+  entrance?: Entrance;
+  corners?: Corners;
+  logoShape?: "rounded" | "circle" | "square";
+  logoSize?: "md" | "lg" | "xl";
+  heroAlign?: "left" | "center";
 };
+
+export type MenuStyle = "classic" | "grid" | "showcase" | "compact";
+export type ImageShape = "rounded" | "square" | "circle" | "wide";
+export type CardEffect = "none" | "lift" | "tilt" | "glass" | "float";
+export type Entrance = "fade" | "flip" | "pop";
+export type Corners = "sharp" | "soft" | "round";
 
 export type Store = {
   id: string;

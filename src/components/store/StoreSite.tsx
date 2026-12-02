@@ -8,6 +8,7 @@ import type { Category, Item, Line, SectionId, Store, ThemeId, Variant } from "@
 import { cn, inr, lineFor, lineKey, priceLabel, spotFor, totals, uid, variantsOf } from "@/lib/utils";
 import { itemEmoji } from "./emoji";
 import { itemPhoto } from "./photos";
+import { lookOf, MenuItemCard } from "./MenuItemCard";
 import { TrackerList, useOrderTracker } from "./OrderTracker";
 
 const THEMES: Record<ThemeId, { bg: string; surface: string; text: string; muted: string; border: string; dark: boolean }> = {
@@ -135,6 +136,22 @@ export function StoreSite({
 
   const style = { "--p": d.primary, "--a": d.accent, background: t.bg, color: t.text } as CSSProperties;
   const gradient = `linear-gradient(120deg, ${d.primary}, ${d.accent})`;
+  const look = lookOf(d);
+  const wide = !preview;
+  const gridCls =
+    look.menuStyle === "grid"
+      ? cn("grid-cols-2 gap-3", wide && "md:grid-cols-3", look.imageShape === "circle" && "gap-y-4")
+      : look.menuStyle === "showcase"
+        ? cn("gap-5", wide && "sm:grid-cols-2", look.imageShape === "circle" && "gap-y-6")
+        : look.menuStyle === "compact"
+          ? "gap-2"
+          : cn("gap-3", wide && d.layout === "grid" && "sm:grid-cols-2");
+  const priceColor = t.dark ? (d.accent === "#9333ea" ? "#d8b4fe" : d.accent) : d.accent;
+  const logoCls = cn(
+    d.logoSize === "xl" ? "size-28" : d.logoSize === "lg" ? "size-20" : "size-16",
+    d.logoShape === "circle" ? "rounded-full" : d.logoShape === "square" ? "rounded-md" : "rounded-2xl",
+  );
+  const center = d.heroAlign === "center";
 
   const sections: Record<SectionId, React.ReactNode> = {
     hero: (
@@ -153,13 +170,21 @@ export function StoreSite({
           </>
         )}
         <motion.div style={{ opacity: heroOpacity }} className={cn("relative px-6 pb-14 text-white", preview ? "pt-12" : "pt-20")}>
-          <div className="mx-auto max-w-3xl">
-            {d.logo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={d.logo} alt="" className="mb-4 size-16 rounded-2xl object-cover shadow-xl ring-4 ring-white/40" />
-            ) : (
-              <span className="mb-4 grid size-16 place-items-center rounded-2xl bg-white/20 text-2xl font-bold backdrop-blur ring-1 ring-white/40">{store.name[0]}</span>
-            )}
+          <div className={cn("mx-auto max-w-3xl", center && "flex flex-col items-center text-center")} style={{ perspective: 600 }}>
+            <motion.div
+              initial={{ rotateY: -35, opacity: 0, scale: 0.8 }}
+              animate={{ rotateY: 0, opacity: 1, scale: 1, y: [0, -6, 0] }}
+              transition={{ rotateY: { type: "spring", stiffness: 120, damping: 12 }, opacity: { duration: 0.4 }, scale: { duration: 0.4 }, y: { repeat: Infinity, duration: 4, ease: "easeInOut" } }}
+              className="mb-4 w-fit"
+              data-testid="store-logo"
+            >
+              {d.logo ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={d.logo} alt="" className={cn("object-cover shadow-[0_18px_30px_-10px_rgba(0,0,0,.5)] ring-4 ring-white/50", logoCls)} />
+              ) : (
+                <span className={cn("grid place-items-center bg-white/20 font-bold backdrop-blur ring-1 ring-white/40", logoCls, d.logoSize === "xl" ? "text-5xl" : d.logoSize === "lg" ? "text-3xl" : "text-2xl")}>{store.name[0]}</span>
+              )}
+            </motion.div>
             {tableLabel && <span className="mb-3 inline-block rounded-full bg-white/25 px-3 py-1 text-xs font-bold backdrop-blur">📍 {spotFor(store.business_type).Noun} {tableLabel}</span>}
             <h1 className={cn("text-4xl font-bold leading-tight drop-shadow sm:text-5xl", FONT[d.font])}>{d.heroTitle || store.name}</h1>
             <p className="mt-2 max-w-xl text-white/90">{d.heroSubtitle}</p>
@@ -186,55 +211,43 @@ export function StoreSite({
         {groups.map((g) => (
           <div key={g.id} className="mb-8">
             <h2 className={cn("mb-3 text-xl font-bold", FONT[d.font])}>{g.name}</h2>
-            <div className={cn("grid gap-3", d.layout === "grid" && !preview && "sm:grid-cols-2")}>
+            <div className={cn("grid", gridCls)}>
               {g.items.map((it, i) => {
                 const q = qtyOf(it.id);
                 const multi = variantsOf(it).length > 1;
+                const action = !it.available ? (
+                  <span className="text-xs font-semibold" style={{ color: t.muted }}>Sold out</span>
+                ) : canOrder && q === 0 ? (
+                  <motion.button whileTap={{ scale: 0.85 }} onClick={() => tapAdd(it)} className="rounded-xl px-3.5 py-1.5 text-xs font-bold text-white shadow-md" style={{ background: gradient, transform: "translateZ(40px)" }} data-testid="add-item">
+                    ADD{multi && <span className="ml-1 font-semibold opacity-80">+</span>}
+                  </motion.button>
+                ) : canOrder && multi ? (
+                  <motion.button whileTap={{ scale: 0.9 }} onClick={() => setSizeFor(it)} className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-white shadow-md" style={{ background: gradient }}>
+                    {q} added <Plus className="size-3.5" />
+                  </motion.button>
+                ) : canOrder ? (
+                  <div className="flex items-center gap-2 rounded-xl px-1 py-0.5 text-white" style={{ background: gradient }}>
+                    <button className="p-1" onClick={() => addToCart(it, -1, variantsOf(it)[0])} aria-label="Remove one"><Minus className="size-3.5" /></button>
+                    <motion.span key={q} initial={{ scale: 1.5 }} animate={{ scale: 1 }} className="w-4 text-center text-sm font-bold">{q}</motion.span>
+                    <button className="p-1" onClick={() => addToCart(it, 1, variantsOf(it)[0])} aria-label="Add one"><Plus className="size-3.5" /></button>
+                  </div>
+                ) : null;
                 return (
-                  <motion.div
+                  <MenuItemCard
                     key={it.id}
-                    initial={{ opacity: 0, y: 20 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true, root: preview ? scrollRef : undefined }}
-                    transition={{ delay: (i % 4) * 0.05 }}
-                    className={cn("flex gap-3 rounded-2xl p-3 transition hover:-translate-y-0.5", !it.available && "opacity-50")}
-                    style={{ background: t.surface, boxShadow: `0 0 0 1px ${t.border}, 0 6px 20px -12px rgba(147,51,234,.25)` }}
-                  >
-                    {d.showImages &&
-                      (itemPhoto(it) ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={itemPhoto(it)!} alt="" loading="lazy" className="size-20 shrink-0 rounded-xl object-cover" />
-                      ) : (
-                        <span className="grid size-20 shrink-0 place-items-center rounded-xl text-4xl" style={{ background: t.dark ? "rgba(255,255,255,.06)" : `${d.primary}18` }}>{itemEmoji(it.name)}</span>
-                      ))}
-                    <div className="flex min-w-0 flex-1 flex-col">
-                      <p className="font-bold leading-tight">
-                        {it.is_veg !== null && <span className={cn("mr-1.5 inline-block size-2.5 rounded-sm", it.is_veg ? "bg-emerald-500" : "bg-red-500")} />}
-                        {it.name}
-                      </p>
-                      <p className="mt-0.5 line-clamp-2 text-xs" style={{ color: t.muted }}>{it.description}</p>
-                      <div className="mt-auto flex items-center justify-between pt-2">
-                        {d.showPrices ? <span className="font-bold" style={{ color: t.dark ? d.accent === "#9333ea" ? "#d8b4fe" : d.accent : d.accent }}>{priceLabel(it)}</span> : <span />}
-                        {!it.available ? (
-                          <span className="text-xs font-semibold" style={{ color: t.muted }}>Sold out</span>
-                        ) : canOrder && q === 0 ? (
-                          <motion.button whileTap={{ scale: 0.85 }} onClick={() => tapAdd(it)} className="rounded-xl px-3.5 py-1.5 text-xs font-bold text-white shadow-md" style={{ background: gradient }} data-testid="add-item">
-                            ADD{multi && <span className="ml-1 font-semibold opacity-80">+</span>}
-                          </motion.button>
-                        ) : canOrder && multi ? (
-                          <motion.button whileTap={{ scale: 0.9 }} onClick={() => setSizeFor(it)} className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-white shadow-md" style={{ background: gradient }}>
-                            {q} added <Plus className="size-3.5" />
-                          </motion.button>
-                        ) : canOrder ? (
-                          <div className="flex items-center gap-2 rounded-xl px-1 py-0.5 text-white" style={{ background: gradient }}>
-                            <button className="p-1" onClick={() => addToCart(it, -1, variantsOf(it)[0])} aria-label="Remove one"><Minus className="size-3.5" /></button>
-                            <motion.span key={q} initial={{ scale: 1.5 }} animate={{ scale: 1 }} className="w-4 text-center text-sm font-bold">{q}</motion.span>
-                            <button className="p-1" onClick={() => addToCart(it, 1, variantsOf(it)[0])} aria-label="Add one"><Plus className="size-3.5" /></button>
-                          </div>
-                        ) : null}
-                      </div>
-                    </div>
-                  </motion.div>
+                    it={it}
+                    index={i}
+                    photo={itemPhoto(it)}
+                    emoji={itemEmoji(it.name)}
+                    price={d.showPrices ? <span className="font-bold" style={{ color: priceColor }}>{priceLabel(it)}</span> : <span />}
+                    action={action}
+                    look={look}
+                    t={t}
+                    primary={d.primary}
+                    fontClass={FONT[d.font]}
+                    root={preview ? scrollRef : undefined}
+                    showImages={d.showImages}
+                  />
                 );
               })}
             </div>
