@@ -3,6 +3,7 @@
 import { ImagePlus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useStore } from "@/components/portal/StoreContext";
+import { OpsCard } from "@/components/portal/OpsCard";
 import { SubscriptionCard } from "@/components/portal/SubscriptionCard";
 import { Button, Card, errMsg, Field, Input, PageHeader, Select, toast } from "@/components/ui";
 import { updateStore, uploadImage } from "@/lib/api";
@@ -90,7 +91,10 @@ export default function SettingsPage() {
           </form>
         </Card>
 
-        <SubscriptionCard store={store} ownerName={me.full_name} onChanged={refreshStore} />
+        <div className="space-y-6">
+          <SubscriptionCard store={store} ownerName={me.full_name} onChanged={refreshStore} />
+          <OpsCard store={store} onSaved={refreshStore} />
+        </div>
       </div>
     </div>
   );

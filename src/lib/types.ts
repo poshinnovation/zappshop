@@ -66,6 +66,10 @@ export type StoreDesign = {
   logoShape?: "rounded" | "circle" | "square";
   logoSize?: "md" | "lg" | "xl";
   heroAlign?: "left" | "center";
+  /** Customers pay by UPI QR on their phone, or only at the counter (no QR shown). */
+  payMode?: "upi" | "counter";
+  /** false = delete finished orders and bills after each day (privacy). Default true. */
+  keepRecords?: boolean;
   /** QR card design (QR codes page). */
   qr?: Partial<QrDesign>;
 };
@@ -173,6 +177,8 @@ export type Order = {
   payment_status: PaymentStatus;
   payment_mode: PaymentMode | null;
   paid_at: string | null;
+  /** When the customer (or staff) asked for the bill. */
+  bill_requested_at?: string | null;
   created_at: string;
 };
 
@@ -209,4 +215,4 @@ export type KitchenSession = {
 };
 
 /** What a customer's phone can see about its own orders (no names/phones). */
-export type TrackedOrder = Pick<Order, "id" | "number" | "table_label" | "lines" | "subtotal" | "tax" | "total" | "status" | "payment_status" | "created_at">;
+export type TrackedOrder = Pick<Order, "id" | "number" | "table_label" | "lines" | "subtotal" | "tax" | "total" | "status" | "payment_status" | "bill_requested_at" | "created_at">;

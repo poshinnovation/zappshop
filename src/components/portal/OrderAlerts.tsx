@@ -18,6 +18,7 @@ const MUTE_KEY = "zappshop-sound-muted";
  */
 export function OrderAlerts({ store }: { store: Store }) {
   const seen = useRef<Set<string> | null>(null);
+  const asked = useRef<Set<string>>(new Set());
   const claims = useRef<Set<string>>(new Set());
   const [ready, setReady] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -44,7 +45,18 @@ export function OrderAlerts({ store }: { store: Store }) {
     if (seen.current === null) {
       seen.current = new Set(orders.map((o) => o.id)); // first load: don't ring for old orders
       orders.filter((o) => o.payment_status === "claimed").forEach((o) => claims.current.add(o.id));
+      orders.filter((o) => o.bill_requested_at).forEach((o) => asked.current.add(o.id));
       return;
+    }
+    // Customer tapped "We're done, get the bill"
+    const newAsks = orders.filter((o) => o.bill_requested_at && o.payment_status !== "paid" && !asked.current.has(o.id));
+    newAsks.forEach((o) => asked.current.add(o.id));
+    if (newAsks.length) {
+      if (!mutedRef.current) playSound("ready");
+      const o = newAsks[0];
+      const where = o.table_label ? `${spotFor(store.business_type).Noun} ${o.table_label}` : `Order #${o.number}`;
+      toast.success(`${where} asked for the bill. Open Live orders → Bills to collect`);
+      if (document.hidden && "Notification" in window && Notification.permission === "granted") new Notification(`${where} asked for the bill`, { tag: `bill-${o.id}` });
     }
     // Customer tapped "I've paid" on their phone
     const newClaims = orders.filter((o) => o.payment_status === "claimed" && !claims.current.has(o.id));

@@ -8,7 +8,7 @@ import { OrderAlerts } from "@/components/portal/OrderAlerts";
 import { Shell, type NavItem } from "@/components/portal/Shell";
 import { StoreContext } from "@/components/portal/StoreContext";
 import { Badge, Button, Card, errMsg, Field, Input, Logo, Spinner, toast } from "@/components/ui";
-import { createStore, getImpersonation, getMyStore, getSession, setImpersonation } from "@/lib/api";
+import { createStore, getImpersonation, getMyStore, getSession, purgeDayData, setImpersonation } from "@/lib/api";
 import type { BusinessType, Profile, Store } from "@/lib/types";
 import { activePlan, BUSINESS_TYPES, cn, PLANS } from "@/lib/utils";
 
@@ -77,7 +77,10 @@ export function DashboardGate({ children }: { children: ReactNode }) {
     if (p.status === "blocked") return router.replace("/login");
     setMe(p);
     if (p.role === "super_admin" && !getImpersonation()) return router.replace("/admin");
-    setStore(await getMyStore());
+    const st = await getMyStore();
+    setStore(st);
+    // Stores that turned off "Keep records": clear yesterday's finished orders and bills.
+    if (st) purgeDayData(st).catch(() => {});
   }, [router]);
 
   useEffect(() => {

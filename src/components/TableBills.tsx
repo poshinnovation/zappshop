@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Banknote, BadgeCheck, QrCode, Smartphone, Wallet } from "lucide-react";
+import { Banknote, BadgeCheck, BellRing, QrCode, Smartphone, Wallet } from "lucide-react";
 import { useState } from "react";
 import { QrImage } from "@/components/QR";
 import { Modal } from "@/components/ui";
@@ -10,7 +10,7 @@ import { cn, inr, spotFor, timeAgo, upiLink } from "@/lib/utils";
 
 export type PayInfo = { name: string; upi_id: string; upiQr?: string; business_type: string };
 
-type Group = { key: string; label: string; orders: Order[]; total: number; claimed: boolean; allServed: boolean; oldest: string };
+type Group = { key: string; label: string; orders: Order[]; total: number; claimed: boolean; requested: boolean; allServed: boolean; oldest: string };
 
 const STATUS_LABEL: Record<OrderStatus, string> = { new: "New", preparing: "Cooking", ready: "Ready", served: "Served", cancelled: "Cancelled" };
 
@@ -21,16 +21,19 @@ export function openBills(orders: Order[], noun: string): Group[] {
     .filter((o) => o.status !== "cancelled" && o.payment_status !== "paid")
     .forEach((o) => {
       const key = o.table_label ? `t:${o.table_label.toLowerCase()}` : `o:${o.id}`;
-      const g = map.get(key) ?? { key, label: o.table_label ? `${noun} ${o.table_label}` : `Counter · #${o.number}`, orders: [], total: 0, claimed: false, allServed: true, oldest: o.created_at };
+      const g = map.get(key) ?? { key, label: o.table_label ? `${noun} ${o.table_label}` : `Counter · #${o.number}`, orders: [], total: 0, claimed: false, requested: false, allServed: true, oldest: o.created_at };
       g.orders.push(o);
       g.total += o.total;
       g.claimed ||= o.payment_status === "claimed";
+      g.requested ||= !!o.bill_requested_at;
       g.allServed &&= o.status === "served";
       if (o.created_at < g.oldest) g.oldest = o.created_at;
       map.set(key, g);
     });
-  // Customer says paid → first; then fully served tables; then oldest
-  return [...map.values()].sort((a, b) => Number(b.claimed) - Number(a.claimed) || Number(b.allServed) - Number(a.allServed) || a.oldest.localeCompare(b.oldest));
+  // Customer says paid → first; then asked for the bill; then fully served tables; then oldest
+  return [...map.values()].sort(
+    (a, b) => Number(b.claimed) - Number(a.claimed) || Number(b.requested) - Number(a.requested) || Number(b.allServed) - Number(a.allServed) || a.oldest.localeCompare(b.oldest),
+  );
 }
 
 export function TableBills({ orders, pay, onSettle, dark = false }: { orders: Order[]; pay: PayInfo; onSettle: (ids: string[], mode: PaymentMode) => Promise<void>; dark?: boolean }) {
@@ -60,7 +63,7 @@ export function TableBills({ orders, pay, onSettle, dark = false }: { orders: Or
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.9 }}
             data-testid="bill-card"
-            className={cn("rounded-2xl p-4 ring-1", dark ? "bg-night-2 ring-white/10" : "bg-white shadow-sm ring-ink/5", g.claimed && (dark ? "ring-2 ring-emerald-400/60" : "ring-2 ring-emerald-400"))}
+            className={cn("rounded-2xl p-4 ring-1", dark ? "bg-night-2 ring-white/10" : "bg-white shadow-sm ring-ink/5", g.claimed ? (dark ? "ring-2 ring-emerald-400/60" : "ring-2 ring-emerald-400") : g.requested && (dark ? "ring-2 ring-amber-400/70" : "ring-2 ring-amber-400"))}
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -71,6 +74,11 @@ export function TableBills({ orders, pay, onSettle, dark = false }: { orders: Or
               </div>
               <p className="font-display text-xl font-bold" data-testid="bill-total">{inr(g.total)}</p>
             </div>
+            {g.requested && !g.claimed && (
+              <p className={cn("mt-2 flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold", dark ? "bg-amber-400/15 text-amber-300" : "bg-amber-50 text-amber-700")} data-testid="bill-asked">
+                <BellRing className="size-4" /> Asked for the bill. Collect payment, then mark it paid.
+              </p>
+            )}
             {g.claimed && (
               <p className={cn("mt-2 flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold", dark ? "bg-emerald-400/15 text-emerald-300" : "bg-emerald-50 text-emerald-700")}>
                 <BadgeCheck className="size-4" /> Customer says paid by UPI. Check your UPI app, then confirm.

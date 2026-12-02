@@ -1,10 +1,10 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { BadgeCheck, Check, ChefHat, CheckCheck, Loader2, PartyPopper, Receipt, Smartphone, Wallet, XCircle } from "lucide-react";
+import { BadgeCheck, BellRing, Check, ChefHat, CheckCheck, Loader2, PartyPopper, Plus, Receipt, Smartphone, Wallet, XCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QrImage } from "@/components/QR";
-import { claimPaid, trackOrders } from "@/lib/api";
+import { claimPaid, requestBill, trackOrders } from "@/lib/api";
 import { playSound } from "@/lib/sound";
 import type { OrderStatus, Store, TrackedOrder } from "@/lib/types";
 import { cn, inr, spotFor, upiLink } from "@/lib/utils";
@@ -13,7 +13,7 @@ type Saved = { id: string; number: number; at: number };
 const DAY = 24 * 3600_000;
 const keyFor = (storeId: string) => `zappshop-my-orders-${storeId}`;
 /** An order is finished once it is cancelled, or served AND paid (or the guest said they paid). */
-const isDone = (o: TrackedOrder) => o.status === "cancelled" || (o.status === "served" && o.payment_status !== "unpaid");
+const isDone = (o: TrackedOrder) => o.status === "cancelled" || ((o.status === "served" || !!o.bill_requested_at) && o.payment_status !== "unpaid");
 const owes = (o: TrackedOrder) => o.status !== "cancelled" && o.payment_status === "unpaid";
 
 function readSaved(storeId: string): Saved[] {
@@ -120,10 +120,22 @@ export function useOrderTracker(store: Store, opts: { demo?: boolean; disabled?:
     await refresh();
   }, [orders, demo, refresh]);
 
+  /** Guest taps "We're done, get the bill". Staff see it on their screen. */
+  const askBill = useCallback(async () => {
+    const ids = orders.filter(owes).map((o) => o.id);
+    if (!ids.length) return;
+    if (demo) {
+      setOrders((list) => list.map((o) => (ids.includes(o.id) ? { ...o, bill_requested_at: new Date().toISOString() } : o)));
+      return;
+    }
+    await requestBill(ids);
+    await refresh();
+  }, [orders, demo, refresh]);
+
   const active = orders.filter((o) => !isDone(o));
   const allDone = orders.length > 0 && active.length === 0;
   const due = orders.filter(owes).reduce((s, o) => s + o.total, 0);
-  return { orders, active, allDone, due, claim, add, clearDone, readyAlert, dismissReady: () => setReadyAlert(null) };
+  return { orders, active, allDone, due, claim, askBill, add, clearDone, readyAlert, dismissReady: () => setReadyAlert(null) };
 }
 
 const STEPS: { id: OrderStatus; label: string; icon: typeof Check }[] = [
@@ -142,7 +154,7 @@ const STATUS_TEXT: Record<OrderStatus, string> = {
 
 type Theme = { surface: string; bg: string; text: string; muted: string; border: string };
 
-export function TrackerList({ store, orders, allDone, due, onClaim, theme: t, primary, accent }: { store: Store; orders: TrackedOrder[]; allDone: boolean; due: number; onClaim: () => Promise<void>; theme: Theme; primary: string; accent: string }) {
+export function TrackerList({ store, orders, allDone, due, onClaim, onAskBill, onOrderMore, theme: t, primary, accent }: { store: Store; orders: TrackedOrder[]; allDone: boolean; due: number; onClaim: () => Promise<void>; onAskBill?: () => Promise<void>; onOrderMore?: () => void; theme: Theme; primary: string; accent: string }) {
   const gradient = `linear-gradient(120deg, ${primary}, ${accent})`;
   const noun = spotFor(store.business_type).Noun;
   const billed = orders.filter((o) => o.status !== "cancelled");
@@ -222,7 +234,19 @@ export function TrackerList({ store, orders, allDone, due, onClaim, theme: t, pr
           );
         })}
       </div>
-      {due > 0 && <PayBox store={store} due={due} served={orders.some((o) => owes(o) && o.status === "served")} onClaim={onClaim} theme={t} gradient={gradient} />}
+      {due > 0 && (
+        <PayBox
+          store={store}
+          due={due}
+          served={orders.some((o) => owes(o) && o.status === "served")}
+          requested={orders.some((o) => owes(o) && !!o.bill_requested_at)}
+          onClaim={onClaim}
+          onAskBill={onAskBill}
+          onOrderMore={onOrderMore}
+          theme={t}
+          gradient={gradient}
+        />
+      )}
       {orders.some((o) => o.payment_status === "claimed" && o.status !== "cancelled") && due === 0 && (
         <p className="mt-4 flex items-center gap-2 rounded-2xl bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-600" data-testid="paid-note">
           <BadgeCheck className="size-5" /> Payment sent. Thank you! The shop will confirm it.
@@ -238,12 +262,46 @@ export function TrackerList({ store, orders, allDone, due, onClaim, theme: t, pr
   );
 }
 
-function PayBox({ store, due, served, onClaim, theme: t, gradient }: { store: Store; due: number; served: boolean; onClaim: () => Promise<void>; theme: Theme; gradient: string }) {
+function PayBox({
+  store,
+  due,
+  served,
+  requested,
+  onClaim,
+  onAskBill,
+  onOrderMore,
+  theme: t,
+  gradient,
+}: {
+  store: Store;
+  due: number;
+  served: boolean;
+  requested: boolean;
+  onClaim: () => Promise<void>;
+  onAskBill?: () => Promise<void>;
+  onOrderMore?: () => void;
+  theme: Theme;
+  gradient: string;
+}) {
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [err, setErr] = useState("");
   const qr = store.design.upiQr;
-  const link = store.upi_id ? upiLink(store.upi_id, store.name, due, `${store.name} bill`) : "";
-  const canUpi = !!link || !!qr;
+  const counterOnly = store.design.payMode === "counter";
+  const link = !counterOnly && store.upi_id ? upiLink(store.upi_id, store.name, due, `${store.name} bill`) : "";
+  const canUpi = !counterOnly && (!!link || !!qr);
+
+  async function ask() {
+    setAsking(true);
+    setErr("");
+    try {
+      await onAskBill?.();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Please try again");
+    } finally {
+      setAsking(false);
+    }
+  }
 
   async function claim() {
     if (!confirm(`Confirm you have paid ${inr(due)} to ${store.name} by UPI?`)) return;
@@ -261,10 +319,33 @@ function PayBox({ store, due, served, onClaim, theme: t, gradient }: { store: St
   return (
     <div className="mt-4 rounded-2xl p-4" style={{ background: t.bg, boxShadow: `inset 0 0 0 1px ${t.border}` }} data-testid="pay-box">
       <div className="flex items-center justify-between">
-        <p className="flex items-center gap-2 font-bold"><Wallet className="size-5" /> {served ? "Your bill" : "Pay now or after your meal"}</p>
+        <p className="flex items-center gap-2 font-bold"><Wallet className="size-5" /> {requested || served ? "Your bill" : "Running bill"}</p>
         <p className="text-2xl font-bold" data-testid="amount-due">{inr(due)}</p>
       </div>
-      {canUpi ? (
+      {onAskBill && !requested && (
+        <>
+          <button
+            onClick={ask}
+            disabled={asking}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-3 font-bold text-white shadow-md disabled:opacity-60"
+            style={{ background: gradient }}
+            data-testid="ask-bill"
+          >
+            {asking ? <Loader2 className="size-4 animate-spin" /> : <Receipt className="size-4" />} We’re done, get the bill
+          </button>
+          {onOrderMore && (
+            <button onClick={onOrderMore} className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-semibold" style={{ color: t.text, boxShadow: `inset 0 0 0 1.5px ${t.border}` }} data-testid="order-more">
+              <Plus className="size-4" /> Order more (same bill)
+            </button>
+          )}
+        </>
+      )}
+      {requested && (
+        <p className="mt-3 flex items-center gap-2 rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm font-semibold text-amber-600" data-testid="bill-requested">
+          <BellRing className="size-4" /> Bill requested. {counterOnly || !canUpi ? "Staff will bring it to you, or pay at the counter." : "Pay below or ask staff for cash."}
+        </p>
+      )}
+      {canUpi && (requested || served || !onAskBill) ? (
         <>
           <div className="mx-auto mt-4 w-44 rounded-2xl bg-white p-2">
             {link ? (
@@ -293,8 +374,10 @@ function PayBox({ store, due, served, onClaim, theme: t, gradient }: { store: St
           {err && <p className="mt-2 text-center text-xs text-red-500">{err}</p>}
           <p className="mt-3 text-center text-xs" style={{ color: t.muted }}>Paying cash? Pay at the counter and staff will mark it paid.</p>
         </>
-      ) : (
+      ) : requested || served || !onAskBill ? (
         <p className="mt-2 text-sm" style={{ color: t.muted }}>Please pay at the counter. Staff will mark your bill as paid.</p>
+      ) : (
+        <p className="mt-2 text-xs" style={{ color: t.muted }}>Want something else? Order more from the menu: it’s added to the same bill.</p>
       )}
     </div>
   );

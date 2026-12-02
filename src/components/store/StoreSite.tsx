@@ -695,14 +695,14 @@ export function StoreSite({
                   <p className="mt-4 text-sm" style={{ color: t.muted }}>We’ve sent it to the kitchen. Track it live below ✨</p>
                   {tracker.orders.length > 0 && (
                     <div className="mt-5 text-left">
-                      <TrackerList store={store} orders={tracker.orders} allDone={tracker.allDone} due={tracker.due} onClaim={tracker.claim} theme={t} primary={d.primary} accent={d.accent} />
+                      <TrackerList store={store} orders={tracker.orders} allDone={tracker.allDone} due={tracker.due} onClaim={tracker.claim} onAskBill={tracker.askBill} onOrderMore={closeSheet} theme={t} primary={d.primary} accent={d.accent} />
                     </div>
                   )}
                 </div>
               ) : trackOpen ? (
                 <>
                   <h3 className={cn("mb-4 text-xl font-bold", FONT[d.font])}>Your orders{tableLabel ? ` · ${spotFor(store.business_type).Noun} ${tableLabel}` : ""}</h3>
-                  <TrackerList store={store} orders={tracker.orders} allDone={tracker.allDone} due={tracker.due} onClaim={tracker.claim} theme={t} primary={d.primary} accent={d.accent} />
+                  <TrackerList store={store} orders={tracker.orders} allDone={tracker.allDone} due={tracker.due} onClaim={tracker.claim} onAskBill={tracker.askBill} onOrderMore={closeSheet} theme={t} primary={d.primary} accent={d.accent} />
                 </>
               ) : (
                 <>

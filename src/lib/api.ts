@@ -516,11 +516,47 @@ export async function trackOrders(ids: string[]): Promise<TrackedOrder[]> {
   if (IS_DEMO) {
     return load()
       .orders.filter((o) => ids.includes(o.id))
-      .map(({ id, number, table_label, lines, subtotal, tax, total, status, payment_status, created_at }) => ({ id, number, table_label, lines, subtotal, tax, total, status, payment_status, created_at }));
+      .map(({ id, number, table_label, lines, subtotal, tax, total, status, payment_status, bill_requested_at, created_at }) => ({ id, number, table_label, lines, subtotal, tax, total, status, payment_status, bill_requested_at: bill_requested_at ?? null, created_at }));
   }
   const { data, error } = await supabase().rpc("track_orders", { p_ids: ids.slice(0, 20) });
   fail(error);
   return ((data ?? []) as TrackedOrder[]).map((o) => ({ ...o, payment_status: o.payment_status ?? "unpaid", subtotal: Number(o.subtotal), tax: Number(o.tax), total: Number(o.total) }));
+}
+
+/** Customer (or staff): "We're done, bring the bill". */
+export async function requestBill(ids: string[]) {
+  if (IS_DEMO) {
+    mutate((db) => {
+      db.orders.forEach((o) => {
+        if (ids.includes(o.id) && o.payment_status !== "paid" && o.status !== "cancelled" && !o.bill_requested_at) o.bill_requested_at = new Date().toISOString();
+      });
+    });
+    return;
+  }
+  const { error } = await supabase().rpc("request_bill", { p_ids: ids.slice(0, 20) });
+  // Database not updated yet (007): ignore, the bill still shows on the shop's screen.
+  if (error && !/request_bill|PGRST202|schema cache/i.test(`${error.message} ${error.code ?? ""}`)) throw new Error(error.message);
+}
+
+/**
+ * Stores that turned off "Keep records": delete yesterday's finished orders and
+ * all older bills (India time). Safe to call often; does nothing otherwise.
+ */
+export async function purgeDayData(store: Store): Promise<void> {
+  if (store.design.keepRecords !== false) return;
+  if (IS_DEMO) {
+    const cut = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+    cut.setHours(0, 0, 0, 0);
+    // convert the IST midnight back to a real timestamp
+    const offset = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" })).getTime() - Date.now();
+    const cutTs = cut.getTime() - offset;
+    mutate((db) => {
+      db.orders = db.orders.filter((o) => o.store_id !== store.id || new Date(o.created_at).getTime() >= cutTs || (o.payment_status !== "paid" && o.status !== "cancelled" && new Date(o.created_at).getTime() >= cutTs - 86400000));
+      db.invoices = db.invoices.filter((i) => i.store_id !== store.id || new Date(i.created_at).getTime() >= cutTs);
+    });
+    return;
+  }
+  await supabase().rpc("purge_day_data", { p_store: store.id }); // older databases: no-op
 }
 
 /** Customer: "I've paid by UPI". The shop still confirms it from its dashboard. */
@@ -589,7 +625,7 @@ export async function settleOrders(storeId: string, ids: string[], mode: Payment
 
 /** Normalise rows from the database (numeric columns arrive as strings; older rows lack payment fields). */
 function normOrder(o: Order): Order {
-  return { ...o, subtotal: Number(o.subtotal), tax: Number(o.tax), total: Number(o.total), payment_status: (o.payment_status ?? "unpaid") as PaymentStatus, payment_mode: o.payment_mode ?? null, paid_at: o.paid_at ?? null };
+  return { ...o, subtotal: Number(o.subtotal), tax: Number(o.tax), total: Number(o.total), payment_status: (o.payment_status ?? "unpaid") as PaymentStatus, payment_mode: o.payment_mode ?? null, paid_at: o.paid_at ?? null, bill_requested_at: o.bill_requested_at ?? null };
 }
 
 /* ------------------------------------------------------------------ */

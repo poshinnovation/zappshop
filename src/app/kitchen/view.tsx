@@ -91,6 +91,7 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
   const [busy, setBusy] = useState<string | null>(null);
   const [, tick] = useState(0);
   const seen = useRef<Set<string> | null>(null);
+  const asked = useRef<Set<string> | null>(null);
   const mutedRef = useRef(false);
   const ordersRef = useRef<Order[]>([]);
   const noun = spotFor(k.business_type).Noun;
@@ -109,6 +110,12 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
         const added = list.filter((o) => o.status === "new" && !seen.current!.has(o.id));
         list.forEach((o) => seen.current!.add(o.id));
         if (added.length && !mutedRef.current) playSound("order");
+      }
+      const asks = list.filter((o) => o.bill_requested_at && o.payment_status !== "paid");
+      if (asked.current === null) asked.current = new Set(asks.map((o) => o.id));
+      else if (asks.some((o) => !asked.current!.has(o.id))) {
+        asks.forEach((o) => asked.current!.add(o.id));
+        if (!mutedRef.current) playSound("ready");
       }
       setOrders(list);
     } catch (e) {
