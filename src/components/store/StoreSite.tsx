@@ -111,7 +111,7 @@ export function StoreSite({
     const h2 = blocks[0]?.querySelector("h2") as HTMLElement | null;
     const headH = h2 ? h2.offsetHeight + 8 + (blocks.length > 1 ? 29 : 0) : 52;
     const h = el.offsetHeight + Math.max(0, maxHeads - blocks.length) * Math.max(36, Math.min(70, headH + 29));
-    if (pageH.sig !== pageSig ? h > 0 : h > pageH.h + 40) setPageH({ sig: pageSig, h: Math.max(h, pageH.sig === pageSig ? pageH.h : 0) });
+    if (pageH.sig !== pageSig ? h > 0 : h > pageH.h + Math.max(40, Math.round(pageH.h * 0.12))) setPageH({ sig: pageSig, h: Math.max(h, pageH.sig === pageSig ? pageH.h : 0) });
   };
   const [detail, setDetail] = useState<Item | null>(null);
   const [slide, setSlide] = useState({ i: 0, dir: 1 });
@@ -206,7 +206,7 @@ export function StoreSite({
   const gridCls = cn(
     COLS[look.columns],
     wide && WIDE_COLS[look.columns],
-    look.menuStyle === "strip" ? "gap-1.5" : look.size === "sm" || look.columns === 3 ? "gap-2" : look.size === "lg" ? "gap-5" : "gap-3",
+    look.menuStyle === "strip" ? "gap-0" : look.size === "sm" || look.columns === 3 ? "gap-2" : look.size === "lg" ? "gap-5" : "gap-3",
     look.imageShape === "circle" && (look.menuStyle === "grid" || look.menuStyle === "showcase") && "gap-y-4",
   );
   const priceColor = t.dark ? (d.accent === "#9333ea" ? "#d8b4fe" : d.accent) : d.accent;
@@ -224,8 +224,14 @@ export function StoreSite({
     const action = !it.available ? (
       <span className="text-xs font-semibold" style={{ color: t.muted }}>Sold out</span>
     ) : canOrder && q === 0 ? (
-      <motion.button whileTap={{ scale: 0.85 }} onClick={() => tapAdd(it)} className={cn("font-bold text-white shadow-md", btn)} style={{ background: gradient, transform: "translateZ(40px)" }} data-testid="add-item">
-        ADD{multi && <span className="ml-1 font-semibold opacity-80">+</span>}
+      <motion.button
+        whileTap={{ scale: 0.85 }}
+        onClick={() => tapAdd(it)}
+        className={cn("font-bold", strip ? "min-w-12" : "text-white shadow-md", btn)}
+        style={strip ? { color: priceColor, boxShadow: `inset 0 0 0 1.5px ${d.primary}`, background: t.surface } : { background: gradient, transform: "translateZ(40px)" }}
+        data-testid="add-item"
+      >
+        ADD{multi && <span className="ml-0.5 font-semibold opacity-80">+</span>}
       </motion.button>
     ) : canOrder && multi ? (
       <motion.button whileTap={{ scale: 0.9 }} onClick={() => setSizeFor(it)} className={cn("flex items-center gap-1.5 font-bold text-white shadow-md", btn)} style={{ background: gradient }}>
@@ -460,7 +466,8 @@ export function StoreSite({
                 touchAction: "pan-y",
                 background: t.surface,
                 boxShadow: `0 0 0 1px ${t.border}, 0 18px 40px -20px rgba(0,0,0,.35)`,
-                minHeight: pageH.sig === pageSig && pageH.h ? pageH.h + 52 + 40 : undefined,
+                // + spare room (about 12%) so pages with longer, wrapping names stay the same size
+                minHeight: pageH.sig === pageSig && pageH.h ? pageH.h + 52 + Math.max(40, Math.round(pageH.h * 0.12)) : undefined,
               }}
               data-testid="book-page"
             >
@@ -472,7 +479,7 @@ export function StoreSite({
                 {nextPg && <span className="truncate pl-2">Next: {pageName(nextPg)} →</span>}
               </div>
               {pg.map((x, j) => (
-                <div key={x.g.id} data-chunk id={x.cont ? undefined : `pgcat-${store.id}-${x.g.id}`} className={cn("scroll-mt-16", j > 0 && "mt-4 border-t pt-3")} style={{ borderColor: t.border }}>
+                <div key={x.g.id} data-chunk id={x.cont ? undefined : `pgcat-${store.id}-${x.g.id}`} className={cn("scroll-mt-16", j > 0 && (look.menuStyle === "strip" ? "mt-4" : "mt-4 border-t pt-3"))} style={{ borderColor: t.border }}>
                   <h2 className={cn("mb-2 flex items-baseline gap-2 text-lg font-bold", FONT[d.font])}>
                     {x.g.name}
                     <span className="text-xs font-semibold" style={{ color: t.muted }}>{x.cont ? "(continued)" : x.g.items.length}</span>

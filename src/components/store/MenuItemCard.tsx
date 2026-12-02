@@ -99,7 +99,7 @@ export function MenuItemCard({
   const gx = useTransform(mx, [0, 1], ["0%", "100%"]);
   const gy = useTransform(my, [0, 1], ["0%", "100%"]);
   const glare = useMotionTemplate`radial-gradient(circle at ${gx} ${gy}, rgba(255,255,255,.38), transparent 55%)`;
-  const tilt = cardEffect === "tilt" || cardEffect === "glass";
+  const tilt = (cardEffect === "tilt" || cardEffect === "glass") && menuStyle !== "strip";
   const move = (e: React.PointerEvent) => {
     if (!tilt || !ref.current) return;
     const r = ref.current.getBoundingClientRect();
@@ -111,8 +111,12 @@ export function MenuItemCard({
     my.set(0.5);
   };
 
-  const glass = cardEffect === "glass";
-  const cardStyle: CSSProperties = glass
+  // Strips are a plain printed-menu list: no boxes, just a thin line between dishes.
+  const plain = menuStyle === "strip";
+  const glass = cardEffect === "glass" && !plain;
+  const cardStyle: CSSProperties = plain
+    ? { background: "transparent", boxShadow: `0 1px 0 ${t.border}` }
+    : glass
     ? {
         background: t.dark ? "linear-gradient(140deg, rgba(255,255,255,.12), rgba(255,255,255,.04))" : "linear-gradient(140deg, rgba(255,255,255,.85), rgba(255,255,255,.55))",
         backdropFilter: "blur(14px)",
@@ -121,7 +125,7 @@ export function MenuItemCard({
     : { background: t.surface, boxShadow: `0 0 0 1px ${t.border}, 0 10px 30px -16px ${primary}55` };
 
   const enter = ENTER[entrance];
-  const float = cardEffect === "float";
+  const float = cardEffect === "float" && !plain;
   const plate = imageShape === "circle" && (menuStyle === "grid" || menuStyle === "showcase");
 
   const img = (cls: string, style?: CSSProperties) =>
@@ -153,11 +157,16 @@ export function MenuItemCard({
   let body: ReactNode;
   if (menuStyle === "strip") {
     body = (
-      <div className="flex min-h-11 items-center gap-2.5 px-2.5 py-1.5">
-        {showImages && img(cn("size-8 shrink-0", imageShape === "circle" ? "rounded-full" : imageShape === "square" ? "rounded-none" : "rounded-lg"))}
+      <div className="flex items-center gap-2.5 py-1.5">
+        {showImages &&
+          (photo ? (
+            img(cn("size-9 shrink-0", imageShape === "circle" ? "rounded-full" : imageShape === "square" ? "rounded-none" : "rounded-md"))
+          ) : (
+            <span className="grid size-9 shrink-0 place-items-center text-xl">{emoji}</span>
+          ))}
         <div className="min-w-0 flex-1">
-          <p className={cn("text-[13px] font-semibold leading-snug", fontClass)}>{it.name}</p>
-          <div className="text-xs leading-tight">{price}</div>
+          <p className={cn("text-sm font-medium leading-snug", fontClass)}>{it.name}</p>
+          <div className="text-[12px] leading-tight">{price}</div>
         </div>
         <div className="shrink-0">{action}</div>
       </div>
@@ -259,9 +268,9 @@ export function MenuItemCard({
             if ((e.target as HTMLElement).closest("button, a")) return;
             onOpen?.();
           }}
-          whileHover={cardEffect === "lift" || float ? { y: -5, boxShadow: `0 0 0 1px ${t.border}, 0 22px 40px -18px ${primary}88` } : undefined}
-          whileTap={cardEffect === "none" ? undefined : { scale: 0.98 }}
-          className={cn("relative h-full", onOpen && "cursor-pointer", RADIUS[corners], !it.available && "opacity-50", menuStyle !== "compact" && plate ? "overflow-visible" : "overflow-hidden")}
+          whileHover={(cardEffect === "lift" && !plain) || float ? { y: -5, boxShadow: `0 0 0 1px ${t.border}, 0 22px 40px -18px ${primary}88` } : undefined}
+          whileTap={cardEffect === "none" || plain ? undefined : { scale: 0.98 }}
+          className={cn("relative h-full", onOpen && "cursor-pointer", plain ? "rounded-none" : RADIUS[corners], !it.available && "opacity-50", menuStyle !== "compact" && plate ? "overflow-visible" : "overflow-hidden")}
           style={{ ...cardStyle, rotateX: tilt ? rx : 0, rotateY: tilt ? ry : 0, transformStyle: "preserve-3d", transformPerspective: 900 }}
           data-testid="menu-card"
         >
