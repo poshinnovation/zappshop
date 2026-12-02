@@ -53,6 +53,10 @@ export type StoreDesign = {
   /** How items appear while scrolling. */
   entrance?: Entrance;
   corners?: Corners;
+  /** Card size: sm = compact (more dishes per screen) · md · lg = big photos */
+  cardSize?: CardSize;
+  /** Dishes side by side on phones (bigger screens get one more). */
+  columns?: 1 | 2 | 3;
   logoShape?: "rounded" | "circle" | "square";
   logoSize?: "md" | "lg" | "xl";
   heroAlign?: "left" | "center";
@@ -80,6 +84,7 @@ export type ImageShape = "rounded" | "square" | "circle" | "wide";
 export type CardEffect = "none" | "lift" | "tilt" | "glass" | "float";
 export type Entrance = "fade" | "flip" | "pop";
 export type Corners = "sharp" | "soft" | "round";
+export type CardSize = "sm" | "md" | "lg";
 
 export type Store = {
   id: string;

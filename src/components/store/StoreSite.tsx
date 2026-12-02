@@ -138,14 +138,14 @@ export function StoreSite({
   const gradient = `linear-gradient(120deg, ${d.primary}, ${d.accent})`;
   const look = lookOf(d);
   const wide = !preview;
-  const gridCls =
-    look.menuStyle === "grid"
-      ? cn("grid-cols-2 gap-3", wide && "md:grid-cols-3", look.imageShape === "circle" && "gap-y-4")
-      : look.menuStyle === "showcase"
-        ? cn("gap-5", wide && "sm:grid-cols-2", look.imageShape === "circle" && "gap-y-6")
-        : look.menuStyle === "compact"
-          ? "gap-2"
-          : cn("gap-3", wide && d.layout === "grid" && "sm:grid-cols-2");
+  const COLS = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-3" } as const;
+  const WIDE_COLS = { 1: "md:grid-cols-2", 2: "md:grid-cols-3", 3: "md:grid-cols-4" } as const;
+  const gridCls = cn(
+    COLS[look.columns],
+    wide && WIDE_COLS[look.columns],
+    look.size === "sm" || look.columns === 3 ? "gap-2" : look.size === "lg" ? "gap-5" : "gap-3",
+    look.imageShape === "circle" && (look.menuStyle === "grid" || look.menuStyle === "showcase") && "gap-y-4",
+  );
   const priceColor = t.dark ? (d.accent === "#9333ea" ? "#d8b4fe" : d.accent) : d.accent;
   const logoCls = cn(
     d.logoSize === "xl" ? "size-28" : d.logoSize === "lg" ? "size-20" : "size-16",

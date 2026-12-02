@@ -3,7 +3,7 @@
 import { Box, Layers, MoveUp, Sparkles, Waves, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { LOOK_PRESETS, lookOf, type Look } from "@/components/store/MenuItemCard";
-import type { CardEffect, Corners, Entrance, ImageShape, MenuStyle, StoreDesign } from "@/lib/types";
+import type { CardEffect, CardSize, Corners, Entrance, ImageShape, MenuStyle, StoreDesign } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** Small selectable tile with a drawing on top and a label below. */
@@ -28,6 +28,12 @@ const STYLES: { id: MenuStyle; label: string; draw: ReactNode }[] = [
   { id: "grid", label: "Grid", draw: <span className="grid w-12 grid-cols-2 gap-1">{[0, 1, 2, 3].map((k) => <span key={k} className="h-4 rounded bg-current opacity-40" />)}</span> },
   { id: "showcase", label: "Big photos", draw: <span className="flex w-12 flex-col gap-1"><span className="h-6 rounded bg-current opacity-50" /><span className={cn(bar, "h-1.5 w-2/3")} /></span> },
   { id: "compact", label: "Text menu", draw: <span className="flex w-12 flex-col gap-1.5">{[0, 1, 2].map((k) => <span key={k} className="flex items-end gap-1"><span className={cn(bar, "h-1.5 w-5")} /><span className="flex-1 border-b border-dotted border-current opacity-40" /><span className={cn(bar, "h-1.5 w-2")} /></span>)}</span> },
+];
+
+const SIZES: { id: CardSize; label: string; rows: number; box: number }[] = [
+  { id: "sm", label: "Small", rows: 4, box: 6 },
+  { id: "md", label: "Medium", rows: 3, box: 9 },
+  { id: "lg", label: "Large", rows: 2, box: 14 },
 ];
 
 const SHAPES: { id: ImageShape; label: string; cls: string }[] = [
@@ -59,14 +65,18 @@ const CORNERS: { id: Corners; label: string; cls: string }[] = [
 
 export function LookPicker({ design, onChange }: { design: StoreDesign; onChange: (patch: Partial<StoreDesign>) => void }) {
   const look = lookOf(design);
-  const set = (patch: Partial<Look>) => onChange(patch);
+  // Look uses size/columns; the saved design uses cardSize/columns.
+  const set = (patch: Partial<Look>) => {
+    const { size, ...rest } = patch;
+    onChange({ ...rest, ...(size ? { cardSize: size } : {}) });
+  };
   const presetOn = (l: Look) => (Object.keys(l) as (keyof Look)[]).every((k) => l[k] === look[k]);
 
   return (
     <div className="space-y-5" data-testid="look-picker">
       <div>
         <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink/50"><Sparkles className="size-3.5" /> Quick looks</p>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {LOOK_PRESETS.map((p) => (
             <button
               key={p.id}
@@ -88,6 +98,36 @@ export function LookPicker({ design, onChange }: { design: StoreDesign; onChange
           {STYLES.map((o) => <Opt key={o.id} on={look.menuStyle === o.id} onClick={() => set({ menuStyle: o.id })} label={o.label} testid={`style-${o.id}`}>{o.draw}</Opt>)}
         </div>
       </div>
+
+      <div className="grid gap-5 sm:grid-cols-2">
+        <div>
+          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink/50">Card size</p>
+          <div className="grid grid-cols-3 gap-2">
+            {SIZES.map((o) => (
+              <Opt key={o.id} on={look.size === o.id} onClick={() => set({ size: o.id })} label={o.label} testid={`size-${o.id}`}>
+                <span className="flex w-12 flex-col gap-0.5">
+                  {Array.from({ length: o.rows }).map((_, k) => <span key={k} className="flex items-center gap-1"><span className="rounded-sm bg-current opacity-50" style={{ width: o.box, height: o.box }} /><span className="h-1 flex-1 rounded-sm bg-current opacity-25" /></span>)}
+                </span>
+              </Opt>
+            ))}
+          </div>
+        </div>
+        <div>
+          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink/50">Dishes per row (phone)</p>
+          <div className="grid grid-cols-3 gap-2">
+            {([1, 2, 3] as const).map((n) => (
+              <Opt key={n} on={look.columns === n} onClick={() => onChange({ columns: n })} label={n === 1 ? "1 per row" : `${n} per row`} testid={`cols-${n}`}>
+                <span className="grid w-12 gap-0.5" style={{ gridTemplateColumns: `repeat(${n}, 1fr)` }}>
+                  {Array.from({ length: n * 2 }).map((_, k) => <span key={k} className="h-3 rounded-sm bg-current opacity-40" />)}
+                </span>
+              </Opt>
+            ))}
+          </div>
+        </div>
+      </div>
+      {(look.columns === 3 || (look.size === "sm" && look.columns === 2)) && (
+        <p className="-mt-3 text-[11px] text-zpurple">Compact cards: descriptions are hidden so more dishes fit on the screen.</p>
+      )}
 
       <div>
         <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink/50">Photo shape</p>
