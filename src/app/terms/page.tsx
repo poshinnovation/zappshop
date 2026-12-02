@@ -38,6 +38,10 @@ export default function Terms() {
           <Link href="/#pricing">pricing section</Link>. Prices are in Indian Rupees; applicable taxes are added where required by law.
         </li>
         <li>Paid plans are charged in advance for each billing period. Payments are processed securely by Razorpay; we never see or store your full card or bank details.</li>
+        <li>
+          If you turn on autopay (UPI AutoPay or card), your plan is charged every month until you turn it off in Settings or in your UPI app. You get a notice
+          before each charge. Turning it off stops future charges; your plan stays on until the end of the period already paid.
+        </li>
         <li>If a payment fails or a plan is not renewed, your store moves to the Free plan limits. Your data is kept.</li>
         <li>We may change prices with at least 15 days’ notice by email or in your dashboard. Changes apply from your next billing period.</li>
         <li>Refunds and cancellations are covered by our <Link href="/refund-policy">Refund &amp; Cancellation Policy</Link>.</li>

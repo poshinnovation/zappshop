@@ -74,10 +74,13 @@ export const PLANS: Record<
   },
 };
 
-/** The plan a store can use right now: a paid plan past its end date counts as Free. */
+/** Extra time after a paid plan ends before limits drop (covers a late autopay charge). */
+export const PLAN_GRACE_DAYS = 2;
+
+/** The plan a store can use right now: a paid plan past its end date (plus grace) counts as Free. */
 export function activePlan(store: { plan: PlanId; plan_expires_at: string | null }): PlanId {
   if (store.plan === "free" || !store.plan_expires_at) return store.plan;
-  return new Date(store.plan_expires_at).getTime() > Date.now() ? store.plan : "free";
+  return new Date(store.plan_expires_at).getTime() + PLAN_GRACE_DAYS * 86400000 > Date.now() ? store.plan : "free";
 }
 
 /** Whole days from now until a date (negative once it has passed). */
