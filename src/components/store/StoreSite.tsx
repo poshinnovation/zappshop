@@ -85,8 +85,11 @@ export function StoreSite({
     for (const g of allGroups) {
       let i = 0;
       while (i < g.items.length) {
-        if (n >= perPage) {
-          pages.push(cur);
+        // A category title takes about as much room as one dish, so a page with
+        // more categories holds slightly fewer dishes. Keeps pages the same height.
+        if (cur.length) n += 1;
+        if (n >= perPage - 1) {
+          if (cur.length) pages.push(cur);
           cur = [];
           n = 0;
         }
@@ -100,18 +103,16 @@ export function StoreSite({
   }
   const pageOf = (catId: string) => Math.max(0, pages.findIndex((pg) => pg.some((c) => c.g.id === catId)));
   const pageName = (pg: Chunk[] | undefined) => (pg ? pg[0].g.name + (pg.length > 1 ? ` +${pg.length - 1}` : "") : "");
-  // Same height for every page: remember the tallest page shown for this layout.
+  // Full pages all hold the same number of dishes, so they're naturally about the
+  // same height (no forced padding = no empty space). Only the last, shorter page
+  // is given the height of a full page so the book doesn't suddenly shrink.
   const pageSig = [d.menuStyle, d.cardSize, d.columns, perPage, d.showDesc, d.showImages].join("-");
   const [pageH, setPageH] = useState({ sig: "", h: 0 });
-  const maxHeads = Math.max(1, ...pages.map((pg) => pg.length));
-  /** Measures the page contents (not the page box), adding room for missing category headings. */
+  /** Remember the height of a full page's contents (measured, not the padded box). */
   const measurePage = (el: HTMLDivElement | null) => {
-    if (!el) return;
-    const blocks = [...el.querySelectorAll<HTMLElement>("[data-chunk]")];
-    const h2 = blocks[0]?.querySelector("h2") as HTMLElement | null;
-    const headH = h2 ? h2.offsetHeight + 8 + (blocks.length > 1 ? 29 : 0) : 52;
-    const h = el.offsetHeight + Math.max(0, maxHeads - blocks.length) * Math.max(36, Math.min(70, headH + 29));
-    if (pageH.sig !== pageSig ? h > 0 : h > pageH.h + Math.max(40, Math.round(pageH.h * 0.12))) setPageH({ sig: pageSig, h: Math.max(h, pageH.sig === pageSig ? pageH.h : 0) });
+    if (!el || (slideIdx === pages.length - 1 && pages.length > 1)) return;
+    const h = el.offsetHeight;
+    if (pageH.sig !== pageSig || Math.abs(h - pageH.h) > 2) setPageH({ sig: pageSig, h });
   };
   const [detail, setDetail] = useState<Item | null>(null);
   const [slide, setSlide] = useState({ i: 0, dir: 1 });
@@ -466,8 +467,8 @@ export function StoreSite({
                 touchAction: "pan-y",
                 background: t.surface,
                 boxShadow: `0 0 0 1px ${t.border}, 0 18px 40px -20px rgba(0,0,0,.35)`,
-                // + spare room (about 12%) so pages with longer, wrapping names stay the same size
-                minHeight: pageH.sig === pageSig && pageH.h ? pageH.h + 52 + Math.max(40, Math.round(pageH.h * 0.12)) : undefined,
+                // Only the last, shorter page is held at the height of a full page
+                minHeight: pageH.sig === pageSig && pageH.h && slideIdx === pages.length - 1 && pages.length > 1 ? pageH.h + 52 : undefined,
               }}
               data-testid="book-page"
             >
