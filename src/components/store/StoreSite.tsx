@@ -7,6 +7,7 @@ import { placeOrder } from "@/lib/api";
 import type { Category, Item, Line, SectionId, Store, ThemeId, Variant } from "@/lib/types";
 import { cn, inr, lineFor, lineKey, priceLabel, spotFor, totals, uid, variantsOf } from "@/lib/utils";
 import { itemEmoji } from "./emoji";
+import { itemPhoto } from "./photos";
 import { TrackerList, useOrderTracker } from "./OrderTracker";
 
 const THEMES: Record<ThemeId, { bg: string; surface: string; text: string; muted: string; border: string; dark: boolean }> = {
@@ -200,9 +201,9 @@ export function StoreSite({
                     style={{ background: t.surface, boxShadow: `0 0 0 1px ${t.border}, 0 6px 20px -12px rgba(147,51,234,.25)` }}
                   >
                     {d.showImages &&
-                      (it.image_url ? (
+                      (itemPhoto(it) ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={it.image_url} alt="" className="size-20 shrink-0 rounded-xl object-cover" />
+                        <img src={itemPhoto(it)!} alt="" loading="lazy" className="size-20 shrink-0 rounded-xl object-cover" />
                       ) : (
                         <span className="grid size-20 shrink-0 place-items-center rounded-xl text-4xl" style={{ background: t.dark ? "rgba(255,255,255,.06)" : `${d.primary}18` }}>{itemEmoji(it.name)}</span>
                       ))}
@@ -253,11 +254,11 @@ export function StoreSite({
       <section key="gallery" className="mx-auto max-w-3xl px-4 py-6">
         <h2 className={cn("mb-3 text-xl font-bold", FONT[d.font])}>Gallery</h2>
         <div className="grid grid-cols-3 gap-2">
-          {(items.filter((i) => i.image_url).slice(0, 6).length ? items.filter((i) => i.image_url).slice(0, 6) : items.slice(0, 6)).map((it, i) => (
+          {(items.filter((i) => i.image_url).length >= 3 ? items.filter((i) => i.image_url) : items.filter((i) => itemPhoto(i)).length ? items.filter((i) => itemPhoto(i)) : items).slice(0, 6).map((it, i) => (
             <motion.div key={it.id} whileHover={{ scale: 1.04, rotate: i % 2 ? 1.5 : -1.5 }} className="aspect-square overflow-hidden rounded-2xl" style={{ background: `${d.primary}22` }}>
-              {it.image_url ? (
+              {itemPhoto(it) ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={it.image_url} alt={it.name} className="size-full object-cover" />
+                <img src={itemPhoto(it)!} alt={it.name} loading="lazy" className="size-full object-cover" />
               ) : (
                 <span className="grid size-full place-items-center text-4xl">{itemEmoji(it.name)}</span>
               )}

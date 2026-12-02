@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ImagePicker } from "@/components/ImagePicker";
 import { useStore } from "@/components/portal/StoreContext";
 import { itemEmoji } from "@/components/store/emoji";
+import { itemPhoto } from "@/components/store/photos";
 import { Badge, Button, Card, EmptyState, errMsg, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, toast, Toggle } from "@/components/ui";
 import { deleteCategory, deleteItem, importMenu, listCategories, listItems, saveCategory, saveItem, type MenuImportRow } from "@/lib/api";
 import { useAsync } from "@/lib/hooks";
@@ -175,9 +176,12 @@ export default function MenuPage() {
                 return (
                   <motion.div key={it.id} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 20) * 0.03 }}>
                     <Card className={cn("group flex gap-4 p-4 transition hover:-translate-y-0.5 hover:shadow-lg", !it.available && "opacity-60")}>
-                      {it.image_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={it.image_url} alt="" className="size-20 shrink-0 rounded-xl object-cover" />
+                      {itemPhoto(it) ? (
+                        <span className="relative size-20 shrink-0">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={itemPhoto(it)!} alt="" loading="lazy" className="size-20 rounded-xl object-cover" />
+                          {!it.image_url && <span className="absolute bottom-1 left-1 rounded bg-black/55 px-1 text-[9px] font-semibold text-white" title="Sample photo. Edit the item to upload your own.">Sample</span>}
+                        </span>
                       ) : (
                         <span className="grid size-20 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-zpink-50 to-purple-50 text-4xl">{itemEmoji(it.name)}</span>
                       )}

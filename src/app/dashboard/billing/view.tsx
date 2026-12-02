@@ -11,6 +11,7 @@ import { useAsync } from "@/lib/hooks";
 import type { Invoice, Item, Line, PaymentMode } from "@/lib/types";
 import { cn, inr, lineFor, lineKey, priceLabel, totals, variantsOf } from "@/lib/utils";
 import { itemEmoji } from "@/components/store/emoji";
+import { itemPhoto } from "@/components/store/photos";
 
 export default function BillingPage() {
   const { store } = useStore();
@@ -102,9 +103,9 @@ export default function BillingPage() {
                     onClick={() => tap(it)}
                     className="rounded-2xl border border-ink/5 bg-white p-3 text-left shadow-sm transition hover:border-zpurple-soft hover:shadow-lg hover:shadow-zpurple/10"
                   >
-                    {it.image_url ? (
+                    {itemPhoto(it) ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={it.image_url} alt="" className="mb-2 h-16 w-full rounded-xl object-cover" />
+                      <img src={itemPhoto(it)!} alt="" loading="lazy" className="mb-2 h-16 w-full rounded-xl object-cover" />
                     ) : (
                       <span className="mb-2 grid h-16 place-items-center rounded-xl bg-zpink-50 text-3xl">{itemEmoji(it.name)}</span>
                     )}
