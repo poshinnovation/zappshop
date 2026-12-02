@@ -57,6 +57,8 @@ export type StoreDesign = {
   cardSize?: CardSize;
   /** Dishes side by side on phones (bigger screens get one more). */
   columns?: 1 | 2 | 3;
+  /** How customers move between categories. */
+  catNav?: CatNav;
   logoShape?: "rounded" | "circle" | "square";
   logoSize?: "md" | "lg" | "xl";
   heroAlign?: "left" | "center";
@@ -79,7 +81,9 @@ export type QrDesign = {
   footer: string;
 };
 
-export type MenuStyle = "classic" | "grid" | "showcase" | "compact";
+export type MenuStyle = "classic" | "grid" | "showcase" | "compact" | "strip";
+/** scroll = all categories down the page · slides = one category at a time (swipe) · accordion = tap to open · rows = sideways row per category */
+export type CatNav = "scroll" | "slides" | "accordion" | "rows";
 export type ImageShape = "rounded" | "square" | "circle" | "wide";
 export type CardEffect = "none" | "lift" | "tilt" | "glass" | "float";
 export type Entrance = "fade" | "flip" | "pop";

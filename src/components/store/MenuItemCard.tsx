@@ -2,13 +2,13 @@
 
 import { motion, useMotionTemplate, useMotionValue, useSpring, useTransform, type TargetAndTransition } from "framer-motion";
 import { useRef, type CSSProperties, type ReactNode, type RefObject } from "react";
-import type { CardEffect, CardSize, Corners, Entrance, ImageShape, Item, MenuStyle, StoreDesign } from "@/lib/types";
+import type { CardEffect, CardSize, CatNav, Corners, Entrance, ImageShape, Item, MenuStyle, StoreDesign } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export type Look = { menuStyle: MenuStyle; imageShape: ImageShape; cardEffect: CardEffect; entrance: Entrance; corners: Corners; size: CardSize; columns: 1 | 2 | 3 };
+export type Look = { menuStyle: MenuStyle; imageShape: ImageShape; cardEffect: CardEffect; entrance: Entrance; corners: Corners; size: CardSize; columns: 1 | 2 | 3; catNav: CatNav };
 
 /** Columns on phones when the owner hasn't picked any. */
-export const DEFAULT_COLUMNS: Record<MenuStyle, 1 | 2 | 3> = { classic: 1, grid: 2, showcase: 1, compact: 1 };
+export const DEFAULT_COLUMNS: Record<MenuStyle, 1 | 2 | 3> = { classic: 1, grid: 2, showcase: 1, compact: 1, strip: 1 };
 
 /** Design with every menu-look option filled in (old stores keep their current look). */
 export function lookOf(d: StoreDesign): Look {
@@ -20,18 +20,23 @@ export function lookOf(d: StoreDesign): Look {
     corners: d.corners ?? "soft",
     size: d.cardSize ?? "md",
     columns: d.columns ?? DEFAULT_COLUMNS[d.menuStyle ?? "classic"],
+    catNav: d.catNav ?? "scroll",
   };
 }
 
 /** One-tap looks for the design editor. */
 export const LOOK_PRESETS: { id: string; name: string; hint: string; look: Look }[] = [
-  { id: "classic", name: "Classic", hint: "Photo beside each dish", look: { menuStyle: "classic", imageShape: "rounded", cardEffect: "lift", entrance: "fade", corners: "soft", size: "md", columns: 1 } },
-  { id: "quick", name: "Quick list", hint: "Small rows, lots of dishes", look: { menuStyle: "classic", imageShape: "rounded", cardEffect: "none", entrance: "fade", corners: "soft", size: "sm", columns: 1 } },
-  { id: "tiles", name: "Mini tiles", hint: "3 small dishes per row", look: { menuStyle: "grid", imageShape: "rounded", cardEffect: "lift", entrance: "pop", corners: "soft", size: "sm", columns: 3 } },
-  { id: "plates", name: "3D Plates", hint: "Round dishes pop out", look: { menuStyle: "grid", imageShape: "circle", cardEffect: "tilt", entrance: "flip", corners: "round", size: "md", columns: 2 } },
-  { id: "showcase", name: "Showcase", hint: "Big photos, 3D tilt", look: { menuStyle: "showcase", imageShape: "wide", cardEffect: "tilt", entrance: "flip", corners: "round", size: "lg", columns: 1 } },
-  { id: "glass", name: "Glass", hint: "Frosted 3D cards", look: { menuStyle: "grid", imageShape: "rounded", cardEffect: "glass", entrance: "pop", corners: "round", size: "md", columns: 2 } },
-  { id: "menu", name: "Menu card", hint: "Clean text menu", look: { menuStyle: "compact", imageShape: "circle", cardEffect: "none", entrance: "fade", corners: "sharp", size: "md", columns: 1 } },
+  { id: "classic", name: "Classic", hint: "Photo beside each dish", look: { menuStyle: "classic", imageShape: "rounded", cardEffect: "lift", entrance: "fade", corners: "soft", size: "md", columns: 1, catNav: "scroll" } },
+  { id: "quick", name: "Quick list", hint: "Small rows, lots of dishes", look: { menuStyle: "classic", imageShape: "rounded", cardEffect: "none", entrance: "fade", corners: "soft", size: "sm", columns: 1, catNav: "scroll" } },
+  { id: "tiles", name: "Mini tiles", hint: "3 small dishes per row", look: { menuStyle: "grid", imageShape: "rounded", cardEffect: "lift", entrance: "pop", corners: "soft", size: "sm", columns: 3, catNav: "scroll" } },
+  { id: "strips", name: "Strips", hint: "One-line rows, ~10 per screen", look: { menuStyle: "strip", imageShape: "rounded", cardEffect: "none", entrance: "fade", corners: "soft", size: "sm", columns: 1, catNav: "scroll" } },
+  { id: "slides", name: "Category slides", hint: "Swipe to the next category", look: { menuStyle: "classic", imageShape: "rounded", cardEffect: "lift", entrance: "fade", corners: "soft", size: "sm", columns: 1, catNav: "slides" } },
+  { id: "rows", name: "Swipe rows", hint: "Each category slides sideways", look: { menuStyle: "grid", imageShape: "rounded", cardEffect: "lift", entrance: "fade", corners: "round", size: "sm", columns: 2, catNav: "rows" } },
+  { id: "fold", name: "Folding menu", hint: "Tap a category to open", look: { menuStyle: "strip", imageShape: "rounded", cardEffect: "none", entrance: "fade", corners: "soft", size: "sm", columns: 1, catNav: "accordion" } },
+  { id: "plates", name: "3D Plates", hint: "Round dishes pop out", look: { menuStyle: "grid", imageShape: "circle", cardEffect: "tilt", entrance: "flip", corners: "round", size: "md", columns: 2, catNav: "scroll" } },
+  { id: "showcase", name: "Showcase", hint: "Big photos, 3D tilt", look: { menuStyle: "showcase", imageShape: "wide", cardEffect: "tilt", entrance: "flip", corners: "round", size: "lg", columns: 1, catNav: "scroll" } },
+  { id: "glass", name: "Glass", hint: "Frosted 3D cards", look: { menuStyle: "grid", imageShape: "rounded", cardEffect: "glass", entrance: "pop", corners: "round", size: "md", columns: 2, catNav: "scroll" } },
+  { id: "menu", name: "Menu card", hint: "Clean text menu", look: { menuStyle: "compact", imageShape: "circle", cardEffect: "none", entrance: "fade", corners: "sharp", size: "md", columns: 1, catNav: "scroll" } },
 ];
 
 const RADIUS: Record<Corners, string> = { sharp: "rounded-md", soft: "rounded-2xl", round: "rounded-[28px]" };
@@ -139,7 +144,16 @@ export function MenuItemCard({
     );
 
   let body: ReactNode;
-  if (menuStyle === "compact") {
+  if (menuStyle === "strip") {
+    body = (
+      <div className="flex min-h-11 items-center gap-2.5 px-2.5 py-1.5">
+        {showImages && img(cn("size-8 shrink-0", imageShape === "circle" ? "rounded-full" : imageShape === "square" ? "rounded-none" : "rounded-lg"))}
+        <p className={cn("min-w-0 flex-1 truncate text-sm font-semibold", fontClass)}>{veg(it)}{it.name}</p>
+        <span className="shrink-0 whitespace-nowrap text-sm">{price}</span>
+        <div className="shrink-0">{action}</div>
+      </div>
+    );
+  } else if (menuStyle === "compact") {
     body = (
       <div className={cn("flex gap-3", sm ? "px-3 py-2" : lg ? "px-4 py-4" : "px-3.5 py-3")}>
         {showImages && imageShape === "circle" && img(cn("shrink-0 rounded-full", sm ? "size-9" : lg ? "size-16" : "size-12"))}

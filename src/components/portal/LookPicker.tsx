@@ -3,7 +3,7 @@
 import { Box, Layers, MoveUp, Sparkles, Waves, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { LOOK_PRESETS, lookOf, type Look } from "@/components/store/MenuItemCard";
-import type { CardEffect, CardSize, Corners, Entrance, ImageShape, MenuStyle, StoreDesign } from "@/lib/types";
+import type { CardEffect, CardSize, CatNav, Corners, Entrance, ImageShape, MenuStyle, StoreDesign } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** Small selectable tile with a drawing on top and a label below. */
@@ -27,7 +27,15 @@ const STYLES: { id: MenuStyle; label: string; draw: ReactNode }[] = [
   { id: "classic", label: "Classic", draw: <span className="flex w-12 flex-col gap-1">{[0, 1].map((k) => <span key={k} className="flex gap-1"><span className="size-4 rounded bg-current opacity-50" /><span className="flex flex-1 flex-col gap-0.5 pt-0.5"><span className={cn(bar, "h-1.5")} /><span className={cn(bar, "h-1 w-2/3")} /></span></span>)}</span> },
   { id: "grid", label: "Grid", draw: <span className="grid w-12 grid-cols-2 gap-1">{[0, 1, 2, 3].map((k) => <span key={k} className="h-4 rounded bg-current opacity-40" />)}</span> },
   { id: "showcase", label: "Big photos", draw: <span className="flex w-12 flex-col gap-1"><span className="h-6 rounded bg-current opacity-50" /><span className={cn(bar, "h-1.5 w-2/3")} /></span> },
+  { id: "strip", label: "Strips", draw: <span className="flex w-12 flex-col gap-0.5">{[0, 1, 2, 3, 4].map((k) => <span key={k} className="flex items-center gap-0.5"><span className="size-1.5 rounded-sm bg-current opacity-50" /><span className={cn(bar, "h-1 flex-1")} /><span className="h-1.5 w-2 rounded-sm bg-current opacity-60" /></span>)}</span> },
   { id: "compact", label: "Text menu", draw: <span className="flex w-12 flex-col gap-1.5">{[0, 1, 2].map((k) => <span key={k} className="flex items-end gap-1"><span className={cn(bar, "h-1.5 w-5")} /><span className="flex-1 border-b border-dotted border-current opacity-40" /><span className={cn(bar, "h-1.5 w-2")} /></span>)}</span> },
+];
+
+const NAVS: { id: CatNav; label: string; draw: ReactNode }[] = [
+  { id: "scroll", label: "Scroll all", draw: <span className="flex w-10 flex-col gap-0.5">{[0, 1, 2].map((k) => <span key={k} className="flex flex-col gap-0.5"><span className="h-1 w-5 rounded-sm bg-current opacity-60" /><span className={cn(bar, "h-2")} /></span>)}</span> },
+  { id: "slides", label: "Slides", draw: <span className="flex items-center gap-0.5"><span className="h-8 w-1.5 rounded-sm bg-current opacity-20" /><span className="h-10 w-7 rounded bg-current opacity-50" /><span className="h-8 w-1.5 rounded-sm bg-current opacity-20" /></span> },
+  { id: "rows", label: "Swipe rows", draw: <span className="flex w-12 flex-col gap-1">{[0, 1].map((k) => <span key={k} className="flex gap-0.5 overflow-hidden">{[0, 1, 2, 3].map((j) => <span key={j} className="h-4 w-4 shrink-0 rounded-sm bg-current opacity-40" />)}</span>)}</span> },
+  { id: "accordion", label: "Folding", draw: <span className="flex w-12 flex-col gap-0.5">{[0, 1, 2].map((k) => <span key={k} className="flex items-center justify-between rounded-sm bg-current/10 px-0.5"><span className="h-1 w-6 rounded-sm bg-current opacity-50" /><span className="text-[8px] leading-none opacity-60">{k === 0 ? "▴" : "▾"}</span></span>)}</span> },
 ];
 
 const SIZES: { id: CardSize; label: string; rows: number; box: number }[] = [
@@ -94,9 +102,19 @@ export function LookPicker({ design, onChange }: { design: StoreDesign; onChange
 
       <div>
         <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink/50">Menu layout</p>
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid grid-cols-5 gap-2">
           {STYLES.map((o) => <Opt key={o.id} on={look.menuStyle === o.id} onClick={() => set({ menuStyle: o.id })} label={o.label} testid={`style-${o.id}`}>{o.draw}</Opt>)}
         </div>
+      </div>
+
+      <div>
+        <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink/50">Category view</p>
+        <div className="grid grid-cols-4 gap-2">
+          {NAVS.map((o) => <Opt key={o.id} on={look.catNav === o.id} onClick={() => set({ catNav: o.id })} label={o.label} testid={`nav-${o.id}`}>{o.draw}</Opt>)}
+        </div>
+        <p className="mt-1.5 text-[11px] text-ink/45">
+          {look.catNav === "slides" ? "One category at a time. Customers swipe left/right or tap Next." : look.catNav === "rows" ? "Each category is a row that swipes sideways, so the page only scrolls through category names." : look.catNav === "accordion" ? "Categories start closed. Customers tap one to open it." : "All categories one after another. Tapping a category chip shows only that category."}
+        </p>
       </div>
 
       <div className="grid gap-5 sm:grid-cols-2">

@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion, useScroll, useTransform } from "framer-motion";
-import { BellRing, CheckCircle2, ChefHat, Clock, Loader2, MapPin, Minus, Phone, Plus, ShoppingBag, X } from "lucide-react";
+import { BellRing, CheckCircle2, ChefHat, ChevronDown, ChevronLeft, ChevronRight, Clock, Loader2, MapPin, Minus, Phone, Plus, ShoppingBag, X } from "lucide-react";
 import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { placeOrder } from "@/lib/api";
 import type { Category, Item, Line, SectionId, Store, ThemeId, Variant } from "@/lib/types";
@@ -69,10 +69,22 @@ export function StoreSite({
   const visibleItems = items.filter((i) => i.available || preview);
   const cats = useMemo(() => categories.filter((c) => visibleItems.some((i) => i.category_id === c.id)), [categories, visibleItems]);
   const uncategorised = visibleItems.filter((i) => !i.category_id);
-  const groups = [
+  const allGroups = [
     ...cats.map((c) => ({ id: c.id, name: c.name, items: visibleItems.filter((i) => i.category_id === c.id) })),
     ...(uncategorised.length ? [{ id: "other", name: "More", items: uncategorised }] : []),
-  ].filter((g) => activeCat === "all" || g.id === activeCat);
+  ];
+  const groups = allGroups.filter((g) => activeCat === "all" || g.id === activeCat);
+  // Category slides: one category at a time.
+  const [slide, setSlide] = useState({ i: 0, dir: 1 });
+  const slideIdx = Math.min(slide.i, Math.max(0, allGroups.length - 1));
+  const goSlide = (i: number) => {
+    if (i < 0 || i >= allGroups.length) return;
+    setSlide({ i, dir: i > slideIdx ? 1 : -1 });
+    document.getElementById(`chip-${store.id}-${allGroups[i].id}`)?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  };
+  // Folding categories: which are open (first one by default).
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const isOpen = (id: string, k: number) => open[id] ?? k === 0;
 
   const count = cart.reduce((s, l) => s + l.qty, 0);
   const sum = totals(cart, store.tax_rate);
@@ -143,7 +155,7 @@ export function StoreSite({
   const gridCls = cn(
     COLS[look.columns],
     wide && WIDE_COLS[look.columns],
-    look.size === "sm" || look.columns === 3 ? "gap-2" : look.size === "lg" ? "gap-5" : "gap-3",
+    look.menuStyle === "strip" ? "gap-1.5" : look.size === "sm" || look.columns === 3 ? "gap-2" : look.size === "lg" ? "gap-5" : "gap-3",
     look.imageShape === "circle" && (look.menuStyle === "grid" || look.menuStyle === "showcase") && "gap-y-4",
   );
   const priceColor = t.dark ? (d.accent === "#9333ea" ? "#d8b4fe" : d.accent) : d.accent;
@@ -152,6 +164,189 @@ export function StoreSite({
     d.logoShape === "circle" ? "rounded-full" : d.logoShape === "square" ? "rounded-md" : "rounded-2xl",
   );
   const center = d.heroAlign === "center";
+
+  const renderCard = (it: Item, i: number) => {
+    const q = qtyOf(it.id);
+    const multi = variantsOf(it).length > 1;
+    const strip = look.menuStyle === "strip";
+    const btn = strip ? "rounded-lg px-2.5 py-1 text-[11px]" : "rounded-xl px-3.5 py-1.5 text-xs";
+    const action = !it.available ? (
+      <span className="text-xs font-semibold" style={{ color: t.muted }}>Sold out</span>
+    ) : canOrder && q === 0 ? (
+      <motion.button whileTap={{ scale: 0.85 }} onClick={() => tapAdd(it)} className={cn("font-bold text-white shadow-md", btn)} style={{ background: gradient, transform: "translateZ(40px)" }} data-testid="add-item">
+        ADD{multi && <span className="ml-1 font-semibold opacity-80">+</span>}
+      </motion.button>
+    ) : canOrder && multi ? (
+      <motion.button whileTap={{ scale: 0.9 }} onClick={() => setSizeFor(it)} className={cn("flex items-center gap-1.5 font-bold text-white shadow-md", btn)} style={{ background: gradient }}>
+        {q} added <Plus className="size-3.5" />
+      </motion.button>
+    ) : canOrder ? (
+      <div className={cn("flex items-center rounded-xl px-1 py-0.5 text-white", strip ? "gap-1" : "gap-2")} style={{ background: gradient }}>
+        <button className="p-1" onClick={() => addToCart(it, -1, variantsOf(it)[0])} aria-label="Remove one"><Minus className="size-3.5" /></button>
+        <motion.span key={q} initial={{ scale: 1.5 }} animate={{ scale: 1 }} className="w-4 text-center text-sm font-bold">{q}</motion.span>
+        <button className="p-1" onClick={() => addToCart(it, 1, variantsOf(it)[0])} aria-label="Add one"><Plus className="size-3.5" /></button>
+      </div>
+    ) : null;
+    return (
+      <MenuItemCard
+        key={it.id}
+        it={it}
+        index={i}
+        photo={itemPhoto(it)}
+        emoji={itemEmoji(it.name)}
+        price={d.showPrices ? <span className="font-bold" style={{ color: priceColor }}>{priceLabel(it)}</span> : <span />}
+        action={action}
+        look={look}
+        t={t}
+        primary={d.primary}
+        fontClass={FONT[d.font]}
+        root={preview ? scrollRef : undefined}
+        showImages={d.showImages}
+      />
+    );
+  };
+
+  const chip = (c: { id: string; name: string }, on: boolean, onClick: () => void, n?: number) => (
+    <button
+      key={c.id}
+      id={`chip-${store.id}-${c.id}`}
+      onClick={onClick}
+      className="relative shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition"
+      style={{ color: on ? "#fff" : t.text, background: on ? undefined : t.surface, boxShadow: `inset 0 0 0 1px ${t.border}` }}
+    >
+      {on && <motion.span layoutId={`chip-${store.id}-${preview}`} className="absolute inset-0 rounded-full" style={{ background: gradient }} />}
+      <span className="relative">{c.name}{n !== undefined && <span className="ml-1 opacity-60">{n}</span>}</span>
+    </button>
+  );
+  const chipBar = (children: React.ReactNode) => (
+    <div className="sticky top-0 z-10 -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 py-3 scrollbar-none" style={{ background: t.bg }} data-testid="cat-chips">
+      {children}
+    </div>
+  );
+  const heading = (g: { name: string; items: Item[] }) => (
+    <h2 className={cn("mb-3 flex items-baseline gap-2 text-xl font-bold", FONT[d.font])}>
+      {g.name}
+      <span className="text-sm font-semibold" style={{ color: t.muted }}>{g.items.length}</span>
+    </h2>
+  );
+  const empty = <p className="py-16 text-center" style={{ color: t.muted }}>The menu is being prepared. Check back soon!</p>;
+  const ROW_W = { sm: "w-32", md: "w-40", lg: "w-52" } as const;
+
+  let menuBody: React.ReactNode;
+  if (allGroups.length === 0) {
+    menuBody = empty;
+  } else if (look.catNav === "slides") {
+    const g = allGroups[slideIdx];
+    menuBody = (
+      <>
+        {chipBar(allGroups.map((c, k) => chip(c, k === slideIdx, () => goSlide(k), c.items.length)))}
+        <div className="relative overflow-hidden" data-testid="cat-slides">
+          <AnimatePresence mode="popLayout" initial={false} custom={slide.dir}>
+            <motion.div
+              key={g.id}
+              custom={slide.dir}
+              initial={{ x: slide.dir * 320, opacity: 0, rotateY: slide.dir * 18 }}
+              animate={{ x: 0, opacity: 1, rotateY: 0 }}
+              exit={{ x: slide.dir * -320, opacity: 0, rotateY: slide.dir * -18 }}
+              transition={{ type: "spring", stiffness: 260, damping: 30 }}
+              drag="x"
+              dragConstraints={{ left: 0, right: 0 }}
+              dragElastic={0.25}
+              dragDirectionLock
+              onDragEnd={(_, info) => {
+                if (info.offset.x < -70 || info.velocity.x < -400) goSlide(slideIdx + 1);
+                else if (info.offset.x > 70 || info.velocity.x > 400) goSlide(slideIdx - 1);
+              }}
+              style={{ transformPerspective: 1000, touchAction: "pan-y" }}
+            >
+              {heading(g)}
+              <div className={cn("grid", gridCls)}>{g.items.map(renderCard)}</div>
+            </motion.div>
+          </AnimatePresence>
+        </div>
+        <div className="mt-5 flex items-center justify-between gap-2">
+          <button
+            onClick={() => goSlide(slideIdx - 1)}
+            disabled={slideIdx === 0}
+            className="flex min-w-0 items-center gap-1 rounded-full px-3 py-2 text-sm font-semibold disabled:opacity-30"
+            style={{ background: t.surface, boxShadow: `inset 0 0 0 1px ${t.border}` }}
+          >
+            <ChevronLeft className="size-4 shrink-0" /> <span className="truncate">{slideIdx > 0 ? allGroups[slideIdx - 1].name : "Start"}</span>
+          </button>
+          <span className="shrink-0 text-xs font-semibold" style={{ color: t.muted }}>{slideIdx + 1} / {allGroups.length}</span>
+          <button
+            onClick={() => goSlide(slideIdx + 1)}
+            disabled={slideIdx >= allGroups.length - 1}
+            className="flex min-w-0 items-center gap-1 rounded-full px-3 py-2 text-sm font-bold text-white disabled:opacity-30"
+            style={{ background: gradient }}
+            data-testid="next-cat"
+          >
+            <span className="truncate">{slideIdx < allGroups.length - 1 ? allGroups[slideIdx + 1].name : "End"}</span> <ChevronRight className="size-4 shrink-0" />
+          </button>
+        </div>
+      </>
+    );
+  } else if (look.catNav === "accordion") {
+    menuBody = (
+      <div className="space-y-2.5" data-testid="cat-accordion">
+        {allGroups.map((g, k) => {
+          const on = isOpen(g.id, k);
+          return (
+            <div key={g.id} className="overflow-hidden rounded-2xl" style={{ background: t.surface, boxShadow: `0 0 0 1px ${t.border}` }}>
+              <button onClick={() => setOpen((o) => ({ ...o, [g.id]: !on }))} className="flex w-full items-center gap-3 px-4 py-3.5 text-left" data-testid="cat-toggle">
+                <span className={cn("flex-1 text-lg font-bold", FONT[d.font])}>{g.name}</span>
+                <span className="rounded-full px-2 py-0.5 text-xs font-bold text-white" style={{ background: gradient }}>{g.items.length}</span>
+                <motion.span animate={{ rotate: on ? 180 : 0 }}><ChevronDown className="size-5" style={{ color: t.muted }} /></motion.span>
+              </button>
+              <AnimatePresence initial={false}>
+                {on && (
+                  <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.25 }} className="overflow-hidden">
+                    <div className={cn("grid px-3 pb-3", gridCls)} style={{ background: t.bg }}>
+                      <div className="col-span-full h-3" />
+                      {g.items.map(renderCard)}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          );
+        })}
+      </div>
+    );
+  } else if (look.catNav === "rows") {
+    menuBody = (
+      <>
+        {chipBar(allGroups.map((c) => chip(c, false, () => document.getElementById(`row-${store.id}-${c.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }))))}
+        {allGroups.map((g) => (
+          <div key={g.id} id={`row-${store.id}-${g.id}`} className="mb-6 scroll-mt-16" data-testid="cat-row">
+            <div className="flex items-center justify-between">
+              {heading(g)}
+              {g.items.length > 2 && <span className="mb-3 flex items-center text-xs font-semibold" style={{ color: t.muted }}>Swipe <ChevronRight className="size-3.5" /></span>}
+            </div>
+            <div className={cn("-mx-4 flex snap-x snap-mandatory overflow-x-auto px-4 pb-3 scrollbar-none", look.size === "sm" ? "gap-2" : "gap-3", look.imageShape === "circle" && look.menuStyle !== "classic" && look.menuStyle !== "strip" && "pt-2")}>
+              {g.items.map((it, i) => (
+                <div key={it.id} className={cn("shrink-0 snap-start", look.menuStyle === "classic" || look.menuStyle === "strip" || look.menuStyle === "compact" ? "w-[80%] max-w-xs" : ROW_W[look.size])}>
+                  {renderCard(it, i)}
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </>
+    );
+  } else {
+    menuBody = (
+      <>
+        {chipBar([{ id: "all", name: "All" }, ...cats, ...(uncategorised.length ? [{ id: "other", name: "More" }] : [])].map((c) => chip(c, activeCat === c.id, () => setActiveCat(c.id))))}
+        {groups.map((g) => (
+          <div key={g.id} className={look.menuStyle === "strip" ? "mb-6" : "mb-8"}>
+            {heading(g)}
+            <div className={cn("grid", gridCls)}>{g.items.map(renderCard)}</div>
+          </div>
+        ))}
+      </>
+    );
+  }
 
   const sections: Record<SectionId, React.ReactNode> = {
     hero: (
@@ -194,65 +389,7 @@ export function StoreSite({
     ),
     menu: (
       <section key="menu" className="mx-auto max-w-3xl px-4 py-6">
-        <div className="sticky top-0 z-10 -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 py-3 scrollbar-none" style={{ background: t.bg }}>
-          {[{ id: "all", name: "All" }, ...cats, ...(uncategorised.length ? [{ id: "other", name: "More" }] : [])].map((c) => (
-            <button
-              key={c.id}
-              onClick={() => setActiveCat(c.id)}
-              className="relative shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition"
-              style={{ color: activeCat === c.id ? "#fff" : t.text, background: activeCat === c.id ? undefined : t.surface, boxShadow: `inset 0 0 0 1px ${t.border}` }}
-            >
-              {activeCat === c.id && <motion.span layoutId={`chip-${store.id}-${preview}`} className="absolute inset-0 rounded-full" style={{ background: gradient }} />}
-              <span className="relative">{c.name}</span>
-            </button>
-          ))}
-        </div>
-        {groups.length === 0 && <p className="py-16 text-center" style={{ color: t.muted }}>The menu is being prepared. Check back soon!</p>}
-        {groups.map((g) => (
-          <div key={g.id} className="mb-8">
-            <h2 className={cn("mb-3 text-xl font-bold", FONT[d.font])}>{g.name}</h2>
-            <div className={cn("grid", gridCls)}>
-              {g.items.map((it, i) => {
-                const q = qtyOf(it.id);
-                const multi = variantsOf(it).length > 1;
-                const action = !it.available ? (
-                  <span className="text-xs font-semibold" style={{ color: t.muted }}>Sold out</span>
-                ) : canOrder && q === 0 ? (
-                  <motion.button whileTap={{ scale: 0.85 }} onClick={() => tapAdd(it)} className="rounded-xl px-3.5 py-1.5 text-xs font-bold text-white shadow-md" style={{ background: gradient, transform: "translateZ(40px)" }} data-testid="add-item">
-                    ADD{multi && <span className="ml-1 font-semibold opacity-80">+</span>}
-                  </motion.button>
-                ) : canOrder && multi ? (
-                  <motion.button whileTap={{ scale: 0.9 }} onClick={() => setSizeFor(it)} className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-white shadow-md" style={{ background: gradient }}>
-                    {q} added <Plus className="size-3.5" />
-                  </motion.button>
-                ) : canOrder ? (
-                  <div className="flex items-center gap-2 rounded-xl px-1 py-0.5 text-white" style={{ background: gradient }}>
-                    <button className="p-1" onClick={() => addToCart(it, -1, variantsOf(it)[0])} aria-label="Remove one"><Minus className="size-3.5" /></button>
-                    <motion.span key={q} initial={{ scale: 1.5 }} animate={{ scale: 1 }} className="w-4 text-center text-sm font-bold">{q}</motion.span>
-                    <button className="p-1" onClick={() => addToCart(it, 1, variantsOf(it)[0])} aria-label="Add one"><Plus className="size-3.5" /></button>
-                  </div>
-                ) : null;
-                return (
-                  <MenuItemCard
-                    key={it.id}
-                    it={it}
-                    index={i}
-                    photo={itemPhoto(it)}
-                    emoji={itemEmoji(it.name)}
-                    price={d.showPrices ? <span className="font-bold" style={{ color: priceColor }}>{priceLabel(it)}</span> : <span />}
-                    action={action}
-                    look={look}
-                    t={t}
-                    primary={d.primary}
-                    fontClass={FONT[d.font]}
-                    root={preview ? scrollRef : undefined}
-                    showImages={d.showImages}
-                  />
-                );
-              })}
-            </div>
-          </div>
-        ))}
+        {menuBody}
       </section>
     ),
     about: (
