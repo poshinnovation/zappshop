@@ -1,18 +1,29 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, UtensilsCrossed } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, FileUp, Pencil, Plus, Trash2, UtensilsCrossed, X } from "lucide-react";
 import { useState } from "react";
 import { ImagePicker } from "@/components/ImagePicker";
 import { useStore } from "@/components/portal/StoreContext";
 import { itemEmoji } from "@/components/store/emoji";
 import { Badge, Button, Card, EmptyState, errMsg, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, toast, Toggle } from "@/components/ui";
-import { deleteCategory, deleteItem, listCategories, listItems, saveCategory, saveItem } from "@/lib/api";
+import { deleteCategory, deleteItem, importMenu, listCategories, listItems, saveCategory, saveItem, type MenuImportRow } from "@/lib/api";
 import { useAsync } from "@/lib/hooks";
+import { MENU_TEMPLATE, parseMenuCsv } from "@/lib/menu-import";
 import type { Category, Item } from "@/lib/types";
-import { activePlan, cn, inr, PLANS } from "@/lib/utils";
+import { activePlan, cn, inr, PLANS, priceLabel, variantsOf } from "@/lib/utils";
 
-type Draft = Partial<Item> & { priceText?: string };
+type SizeRow = { name: string; price: string };
+type Draft = Partial<Item> & { priceText?: string; sizes?: SizeRow[] };
+
+const SIZE_PRESETS: { label: string; names: string[] }[] = [
+  { label: "Small · Medium · Large", names: ["Small", "Medium", "Large"] },
+  { label: "Half · Full", names: ["Half", "Full"] },
+  { label: "Regular · Large", names: ["Regular", "Large"] },
+  { label: "250 ml · 500 ml · 1 L", names: ["250 ml", "500 ml", "1 L"] },
+];
+
+const toDraft = (it: Item): Draft => ({ ...it, priceText: String(it.price), sizes: variantsOf(it).map((v) => ({ name: v.name, price: String(v.price) })) });
 
 export default function MenuPage() {
   const { store } = useStore();
@@ -24,6 +35,8 @@ export default function MenuPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [catDraft, setCatDraft] = useState<Partial<Category> | null>(null);
   const [saving, setSaving] = useState(false);
+  const [imp, setImp] = useState<{ rows: MenuImportRow[]; errors: string[]; file: string } | null>(null);
+  const [importing, setImporting] = useState<number | null>(null);
 
   if (loading && !data) return <Spinner />;
   const categories = data?.categories ?? [];
@@ -32,18 +45,26 @@ export default function MenuPage() {
   const shown = filter === "all" ? items : items.filter((i) => (filter === "none" ? !i.category_id : i.category_id === filter));
   const showProducts = store.business_type === "retail" || store.business_type === "grocery" || store.business_type === "pharmacy";
 
+  const setSizes = (sizes: SizeRow[]) => draft && setDraft({ ...draft, sizes });
+
   async function submitItem() {
     if (!draft) return;
-    const price = Number(draft.priceText ?? draft.price);
-    if (!draft.name?.trim() || !(price >= 0)) return toast.error("Name and price are required");
+    const sizeRows = (draft.sizes ?? []).filter((s) => s.name.trim() || s.price.trim());
+    if (sizeRows.some((s) => !s.name.trim() || s.price.trim() === "" || !(Number(s.price) >= 0))) return toast.error("Each size needs a name and a price");
+    if (new Set(sizeRows.map((s) => s.name.trim().toLowerCase())).size !== sizeRows.length) return toast.error("Two sizes have the same name");
+    const variants = sizeRows.map((s) => ({ name: s.name.trim(), price: Number(s.price) }));
+    const priceText = draft.priceText ?? (draft.price === undefined ? "" : String(draft.price));
+    const price = variants.length ? Math.min(...variants.map((v) => v.price)) : Number(priceText);
+    if (!draft.name?.trim() || !(price >= 0) || (!variants.length && priceText.trim() === "")) return toast.error("Name and price are required");
     if (!draft.id && items.length >= limit) return toast.error(`Your ${PLANS[activePlan(store)].name} plan allows ${limit} items. Upgrade to add more.`);
     setSaving(true);
     try {
-      const { priceText: _ignored, ...rest } = draft;
-      void _ignored;
+      const { priceText: _p, sizes: _s, ...rest } = draft;
+      void _p;
+      void _s;
       await saveItem({
         description: "", image_url: "", is_veg: null, available: true, category_id: null, sort: items.length,
-        ...rest, name: draft.name.trim(), price, store_id: store.id,
+        ...rest, name: draft.name.trim(), price, variants, store_id: store.id,
       });
       toast.success(draft.id ? "Item updated" : "Item added");
       setDraft(null);
@@ -53,6 +74,38 @@ export default function MenuPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  async function pickFile(file: File | undefined) {
+    if (!file) return;
+    const { rows, errors } = parseMenuCsv(await file.text());
+    setImp({ rows, errors, file: file.name });
+  }
+
+  async function runImport() {
+    if (!imp?.rows.length) return;
+    if (limit !== Infinity && items.length + imp.rows.length > limit) {
+      return toast.error(`Your ${PLANS[activePlan(store)].name} plan allows ${limit} items. This file has ${imp.rows.length} and you already have ${items.length}. Upgrade to import them all.`);
+    }
+    setImporting(0);
+    try {
+      const n = await importMenu(store.id, imp.rows, setImporting);
+      toast.success(`Added ${n} item${n === 1 ? "" : "s"}`);
+      setImp(null);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setImporting(null);
+      reload();
+    }
+  }
+
+  function downloadSample() {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([MENU_TEMPLATE], { type: "text/csv" }));
+    a.download = "zappshop-menu-sample.csv";
+    a.click();
+    URL.revokeObjectURL(a.href);
   }
 
   async function moveCat(c: Category, dir: -1 | 1) {
@@ -70,8 +123,12 @@ export default function MenuPage() {
         subtitle={`${items.length} of ${limit === Infinity ? "unlimited" : limit} items used on the ${PLANS[activePlan(store)].name} plan`}
         actions={
           <>
+            <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-ink/10 bg-white px-4 text-sm font-semibold transition hover:border-zpurple/40" data-testid="import-menu">
+              <FileUp className="size-4" /> Import menu
+              <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ""; }} />
+            </label>
             <Button variant="outline" onClick={() => setCatDraft({ name: "" })}><Plus className="size-4" /> Category</Button>
-            <Button onClick={() => setDraft({ category_id: filter !== "all" && filter !== "none" ? filter : categories[0]?.id ?? null, available: true })}><Plus className="size-4" /> Add item</Button>
+            <Button onClick={() => setDraft({ category_id: filter !== "all" && filter !== "none" ? filter : categories[0]?.id ?? null, available: true, sizes: [] })}><Plus className="size-4" /> Add item</Button>
           </>
         }
       />
@@ -105,48 +162,63 @@ export default function MenuPage() {
 
         <div>
           {shown.length === 0 ? (
-            <EmptyState icon={<UtensilsCrossed className="size-6" />} title="No items here yet" text="Add your first item with a price, photo and description." action={<Button onClick={() => setDraft({ category_id: categories[0]?.id ?? null, available: true })}><Plus className="size-4" /> Add item</Button>} />
+            <EmptyState
+              icon={<UtensilsCrossed className="size-6" />}
+              title="No items here yet"
+              text="Add your first item with a price, photo and description, or import a whole menu from a spreadsheet."
+              action={<Button onClick={() => setDraft({ category_id: categories[0]?.id ?? null, available: true, sizes: [] })}><Plus className="size-4" /> Add item</Button>}
+            />
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
-              {shown.map((it, i) => (
-                <motion.div key={it.id} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }}>
-                  <Card className={cn("group flex gap-4 p-4 transition hover:-translate-y-0.5 hover:shadow-lg", !it.available && "opacity-60")}>
-                    {it.image_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={it.image_url} alt="" className="size-20 shrink-0 rounded-xl object-cover" />
-                    ) : (
-                      <span className="grid size-20 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-zpink-50 to-purple-50 text-4xl">{itemEmoji(it.name)}</span>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="font-bold leading-tight">
-                          {it.is_veg !== null && <span className={cn("mr-1.5 inline-block size-2.5 rounded-sm ring-2 ring-offset-1", it.is_veg ? "bg-emerald-500 ring-emerald-500" : "bg-red-500 ring-red-500")} />}
-                          {it.name}
-                        </p>
-                        <p className="shrink-0 font-bold text-zpurple">{inr(it.price)}</p>
+              {shown.map((it, i) => {
+                const sizes = variantsOf(it);
+                return (
+                  <motion.div key={it.id} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 20) * 0.03 }}>
+                    <Card className={cn("group flex gap-4 p-4 transition hover:-translate-y-0.5 hover:shadow-lg", !it.available && "opacity-60")}>
+                      {it.image_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={it.image_url} alt="" className="size-20 shrink-0 rounded-xl object-cover" />
+                      ) : (
+                        <span className="grid size-20 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-zpink-50 to-purple-50 text-4xl">{itemEmoji(it.name)}</span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="font-bold leading-tight">
+                            {it.is_veg !== null && <span className={cn("mr-1.5 inline-block size-2.5 rounded-sm ring-2 ring-offset-1", it.is_veg ? "bg-emerald-500 ring-emerald-500" : "bg-red-500 ring-red-500")} />}
+                            {it.name}
+                          </p>
+                          <p className="shrink-0 font-bold text-zpurple">{priceLabel(it)}</p>
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-xs text-ink/50">{it.description}</p>
+                        {sizes.length > 1 && (
+                          <p className="mt-1.5 flex flex-wrap gap-1" data-testid="item-sizes">
+                            {sizes.map((v) => (
+                              <span key={v.name} className="rounded-md bg-mist px-1.5 py-0.5 text-[11px] font-semibold text-ink/60">{v.name} {inr(v.price)}</span>
+                            ))}
+                          </p>
+                        )}
+                        <div className="mt-2 flex items-center justify-between">
+                          {it.available ? <Badge tone="green">Available</Badge> : <Badge tone="gray">Sold out</Badge>}
+                          <span className="flex gap-1 opacity-0 transition group-hover:opacity-100">
+                            <button className="rounded-lg p-1.5 hover:bg-mist" onClick={() => setDraft(toDraft(it))} aria-label="Edit"><Pencil className="size-4" /></button>
+                            <button
+                              className="rounded-lg p-1.5 text-red-500 hover:bg-red-50"
+                              aria-label="Delete"
+                              onClick={async () => {
+                                if (!confirm(`Delete “${it.name}”?`)) return;
+                                await deleteItem(it.id);
+                                reload();
+                              }}
+                            >
+                              <Trash2 className="size-4" />
+                            </button>
+                          </span>
+                        </div>
                       </div>
-                      <p className="mt-1 line-clamp-2 text-xs text-ink/50">{it.description}</p>
-                      <div className="mt-2 flex items-center justify-between">
-                        {it.available ? <Badge tone="green">Available</Badge> : <Badge tone="gray">Sold out</Badge>}
-                        <span className="flex gap-1 opacity-0 transition group-hover:opacity-100">
-                          <button className="rounded-lg p-1.5 hover:bg-mist" onClick={() => setDraft({ ...it, priceText: String(it.price) })} aria-label="Edit"><Pencil className="size-4" /></button>
-                          <button
-                            className="rounded-lg p-1.5 text-red-500 hover:bg-red-50"
-                            aria-label="Delete"
-                            onClick={async () => {
-                              if (!confirm(`Delete “${it.name}”?`)) return;
-                              await deleteItem(it.id);
-                              reload();
-                            }}
-                          >
-                            <Trash2 className="size-4" />
-                          </button>
-                        </span>
-                      </div>
-                    </div>
-                  </Card>
-                </motion.div>
-              ))}
+                    </Card>
+                  </motion.div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -160,7 +232,11 @@ export default function MenuPage() {
               <div className="flex-1 space-y-3">
                 <Field label="Name"><Input required value={draft.name ?? ""} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="e.g. Masala Chai" /></Field>
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="Price (₹)"><Input required type="number" min="0" step="0.01" value={draft.priceText ?? draft.price ?? ""} onChange={(e) => setDraft({ ...draft, priceText: e.target.value })} /></Field>
+                  {draft.sizes?.length ? (
+                    <Field label="Price (₹)"><p className="flex h-10 items-center text-sm text-ink/50">Set per size below</p></Field>
+                  ) : (
+                    <Field label="Price (₹)"><Input required type="number" min="0" step="0.01" value={draft.priceText ?? draft.price ?? ""} onChange={(e) => setDraft({ ...draft, priceText: e.target.value })} /></Field>
+                  )}
                   <Field label="Category">
                     <Select value={draft.category_id ?? ""} onChange={(e) => setDraft({ ...draft, category_id: e.target.value || null })}>
                       <option value="">None</option>
@@ -170,6 +246,50 @@ export default function MenuPage() {
                 </div>
               </div>
             </div>
+
+            <div className="rounded-2xl border border-ink/10 p-3" data-testid="sizes-editor">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-bold">Sizes <span className="font-medium text-ink/45">(optional)</span></p>
+                {!!draft.sizes?.length && (
+                  <button type="button" className="text-xs font-semibold text-red-500 hover:underline" onClick={() => setDraft({ ...draft, sizes: [], priceText: draft.sizes?.find((s) => s.price)?.price ?? draft.priceText })}>
+                    Remove sizes
+                  </button>
+                )}
+              </div>
+              {!draft.sizes?.length ? (
+                <>
+                  <p className="mt-1 text-xs text-ink/50">Different prices for different sizes? Pick a set or add your own.</p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {SIZE_PRESETS.map((p) => (
+                      <button key={p.label} type="button" className="rounded-lg bg-mist px-2.5 py-1.5 text-xs font-semibold text-ink/70 hover:bg-zpink-50 hover:text-zpurple" onClick={() => setSizes(p.names.map((name) => ({ name, price: "" })))}>
+                        {p.label}
+                      </button>
+                    ))}
+                    <button type="button" className="rounded-lg bg-mist px-2.5 py-1.5 text-xs font-semibold text-ink/70 hover:bg-zpink-50 hover:text-zpurple" onClick={() => setSizes([{ name: "", price: draft.priceText ?? "" }, { name: "", price: "" }])}>
+                      <Plus className="inline size-3" /> Custom
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  {draft.sizes.map((s, k) => (
+                    <div key={k} className="flex items-center gap-2">
+                      <Input className="flex-1" placeholder="Size, e.g. Large" value={s.name} onChange={(e) => setSizes(draft.sizes!.map((x, j) => (j === k ? { ...x, name: e.target.value } : x)))} />
+                      <Input className="w-28" type="number" min="0" step="0.01" placeholder="₹ Price" value={s.price} onChange={(e) => setSizes(draft.sizes!.map((x, j) => (j === k ? { ...x, price: e.target.value } : x)))} />
+                      <button type="button" aria-label="Remove size" className="rounded-lg p-2 text-ink/35 hover:bg-red-50 hover:text-red-500" onClick={() => setSizes(draft.sizes!.filter((_, j) => j !== k))}>
+                        <X className="size-4" />
+                      </button>
+                    </div>
+                  ))}
+                  {draft.sizes.length < 12 && (
+                    <button type="button" className="text-xs font-semibold text-zpurple hover:underline" onClick={() => setSizes([...draft.sizes!, { name: "", price: "" }])}>
+                      <Plus className="inline size-3" /> Add size
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
             <Field label="Description"><Textarea value={draft.description ?? ""} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="What makes it special?" /></Field>
             <div className="flex flex-wrap items-center gap-5">
               <Toggle checked={draft.available ?? true} onChange={(v) => setDraft({ ...draft, available: v })} label="Available" />
@@ -181,6 +301,47 @@ export default function MenuPage() {
             </div>
             <Button type="submit" size="lg" className="w-full" loading={saving}>{draft.id ? "Save changes" : "Add item"}</Button>
           </form>
+        )}
+      </Modal>
+
+      <Modal open={!!imp} onClose={() => importing === null && setImp(null)} title="Import menu">
+        {imp && (
+          <div className="space-y-4">
+            <p className="text-sm text-ink/60">
+              <b>{imp.file}</b>: {imp.rows.length} item{imp.rows.length === 1 ? "" : "s"} ready to add
+              {imp.rows.some((r) => r.variants?.length) && `, ${imp.rows.filter((r) => r.variants?.length).length} with sizes`}.
+            </p>
+            {imp.errors.length > 0 && (
+              <div className="max-h-32 overflow-y-auto rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
+                <p className="mb-1 font-bold">{imp.errors.length} row{imp.errors.length === 1 ? "" : "s"} skipped:</p>
+                {imp.errors.map((e) => <p key={e}>{e}</p>)}
+              </div>
+            )}
+            <div className="max-h-64 divide-y divide-ink/5 overflow-y-auto rounded-xl border border-ink/10" data-testid="import-preview">
+              {imp.rows.map((r, k) => (
+                <div key={k} className="flex items-start justify-between gap-3 p-2.5 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-semibold">
+                      {r.is_veg !== null && r.is_veg !== undefined && <span className={cn("mr-1.5 inline-block size-2 rounded-sm", r.is_veg ? "bg-emerald-500" : "bg-red-500")} />}
+                      {r.name}
+                    </p>
+                    <p className="text-xs text-ink/45">
+                      {r.category || "No category"}
+                      {r.variants?.length ? ` · ${r.variants.map((v) => `${v.name} ₹${v.price}`).join(" · ")}` : ""}
+                    </p>
+                  </div>
+                  <span className="shrink-0 font-bold text-zpurple">{r.variants && r.variants.length > 1 ? `from ${inr(r.price)}` : inr(r.price)}</span>
+                </div>
+              ))}
+            </div>
+            <button type="button" onClick={downloadSample} className="inline-flex items-center gap-1 text-xs font-semibold text-zpurple hover:underline">
+              <Download className="size-3" /> Sample file (shows the format)
+            </button>
+            <p className="text-xs text-ink/45">New items are added to your menu; nothing existing is changed. Missing categories are created.</p>
+            <Button size="lg" className="w-full" disabled={!imp.rows.length} loading={importing !== null} onClick={runImport}>
+              {importing !== null ? `Adding… ${importing}/${imp.rows.length}` : `Add ${imp.rows.length} items`}
+            </Button>
+          </div>
         )}
       </Modal>
 

@@ -70,6 +70,9 @@ export type Category = {
   sort: number;
 };
 
+/** One size / variation of an item, e.g. { name: "Large", price: 349 }. */
+export type Variant = { name: string; price: number };
+
 export type Item = {
   id: string;
   store_id: string;
@@ -81,6 +84,8 @@ export type Item = {
   is_veg: boolean | null;
   available: boolean;
   sort: number;
+  /** Sizes. Empty or missing = one price (price). When set, price is the lowest size price. */
+  variants?: Variant[];
 };
 
 export type DiningTable = {
@@ -91,9 +96,12 @@ export type DiningTable = {
 
 export type Line = {
   item_id: string | null;
+  /** Includes the size, e.g. "Margherita (Large)". */
   name: string;
   price: number;
   qty: number;
+  /** Chosen size name, e.g. "Large". */
+  variant?: string;
 };
 
 export type OrderStatus = "new" | "preparing" | "ready" | "served" | "cancelled";

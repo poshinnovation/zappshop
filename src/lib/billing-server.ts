@@ -155,7 +155,20 @@ export async function subscriptionInfo(subId: string) {
   const n = notesOf(sub);
   if (!n.store_id || !isPlan(n.plan)) return null;
   const rzpPlan = await razorpay<RzpPlan>(`/plans/${encodeURIComponent(sub.plan_id)}`);
-  return { sub, storeId: n.store_id, plan: n.plan as Plan, amount: rzpPlan.item.amount };
+  return { sub, storeId: n.store_id, plan: n.plan as Plan, amount: rzpPlan.item.amount, replaces: n.replaces ?? "" };
+}
+
+/** After a plan switch is paid, stop the old autopay (only if it belongs to the same store). */
+async function cancelReplaced(oldSubId: string, storeId: string) {
+  try {
+    const old = await subscriptionInfo(oldSubId);
+    if (!old || old.storeId !== storeId) return;
+    if (["created", "authenticated", "active", "pending", "halted", "paused"].includes(old.sub.status)) {
+      await razorpay(`/subscriptions/${encodeURIComponent(oldSubId)}/cancel`, { method: "POST", body: { cancel_at_cycle_end: 0 } });
+    }
+  } catch (e) {
+    console.error("[billing] cancel replaced subscription", oldSubId, e);
+  }
 }
 
 /**
@@ -166,6 +179,8 @@ export async function subscriptionInfo(subId: string) {
 export async function activateFromPayment(paymentId: string, knownSubId?: string) {
   const pay = await razorpay<RzpPayment>(`/payments/${encodeURIComponent(paymentId)}`);
   if (pay.status !== "captured" && pay.status !== "authorized") return null;
+  // Ignore tiny mandate-verification charges (₹1–₹5); a plan month is never under ₹50.
+  if (pay.amount < 5000) return null;
 
   let subId = knownSubId ?? "";
   if (!subId && pay.invoice_id) {
@@ -176,6 +191,7 @@ export async function activateFromPayment(paymentId: string, knownSubId?: string
     const info = await subscriptionInfo(subId);
     if (!info) return null;
     const out = await activate(info.storeId, info.plan, `pay:${pay.id}`, pay.id, pay.amount);
+    if (info.replaces) await cancelReplaced(info.replaces, info.storeId);
     await recordSubscription(info.storeId, subId, info.plan, info.amount, info.sub.status === "created" ? "authenticated" : info.sub.status);
     return out;
   }

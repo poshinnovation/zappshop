@@ -4,8 +4,8 @@ import { AnimatePresence, motion, useScroll, useTransform } from "framer-motion"
 import { BellRing, CheckCircle2, ChefHat, Clock, Loader2, MapPin, Minus, Phone, Plus, ShoppingBag, X } from "lucide-react";
 import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { placeOrder } from "@/lib/api";
-import type { Category, Item, Line, SectionId, Store, ThemeId } from "@/lib/types";
-import { cn, inr, spotFor, totals, uid } from "@/lib/utils";
+import type { Category, Item, Line, SectionId, Store, ThemeId, Variant } from "@/lib/types";
+import { cn, inr, lineFor, lineKey, priceLabel, spotFor, totals, uid, variantsOf } from "@/lib/utils";
 import { itemEmoji } from "./emoji";
 import { TrackerList, useOrderTracker } from "./OrderTracker";
 
@@ -61,6 +61,7 @@ export function StoreSite({
   const [placed, setPlaced] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [trackOpen, setTrackOpen] = useState(false);
+  const [sizeFor, setSizeFor] = useState<Item | null>(null);
   const tracker = useOrderTracker(store, { demo, disabled: preview });
 
   const visibleItems = items.filter((i) => i.available || preview);
@@ -75,14 +76,26 @@ export function StoreSite({
   const sum = totals(cart, store.tax_rate);
   const canOrder = store.status === "active";
 
-  function addToCart(it: Item, delta: number) {
+  /** Add or remove one of an item (in a given size, if it has sizes). */
+  function addToCart(it: Item, delta: number, v?: Variant | null) {
+    const line = lineFor(it, v);
+    const key = lineKey(line);
     setCart((c) => {
-      const ex = c.find((l) => l.item_id === it.id);
-      if (!ex) return delta > 0 ? [...c, { item_id: it.id, name: it.name, price: it.price, qty: 1 }] : c;
-      return c.map((l) => (l.item_id === it.id ? { ...l, qty: l.qty + delta } : l)).filter((l) => l.qty > 0);
+      const ex = c.find((l) => lineKey(l) === key);
+      if (!ex) return delta > 0 ? [...c, line] : c;
+      return c.map((l) => (lineKey(l) === key ? { ...l, qty: l.qty + delta } : l)).filter((l) => l.qty > 0);
     });
   }
-  const qtyOf = (id: string) => cart.find((l) => l.item_id === id)?.qty ?? 0;
+  /** ADD / + on the menu card: items with 2+ sizes open the size picker. */
+  function tapAdd(it: Item) {
+    const sizes = variantsOf(it);
+    if (sizes.length > 1) setSizeFor(it);
+    else addToCart(it, 1, sizes[0]);
+  }
+  const qtyOf = (id: string) => cart.filter((l) => l.item_id === id).reduce((n, l) => n + l.qty, 0);
+  const qtyOfSize = (id: string, size: string) => cart.find((l) => l.item_id === id && l.variant === size)?.qty ?? 0;
+  const changeLine = (l: Line, delta: number) =>
+    setCart((c) => c.map((x) => (lineKey(x) === lineKey(l) ? { ...x, qty: x.qty + delta } : x)).filter((x) => x.qty > 0));
 
   async function submit() {
     if (preview) return;
@@ -175,6 +188,7 @@ export function StoreSite({
             <div className={cn("grid gap-3", d.layout === "grid" && !preview && "sm:grid-cols-2")}>
               {g.items.map((it, i) => {
                 const q = qtyOf(it.id);
+                const multi = variantsOf(it).length > 1;
                 return (
                   <motion.div
                     key={it.id}
@@ -199,18 +213,22 @@ export function StoreSite({
                       </p>
                       <p className="mt-0.5 line-clamp-2 text-xs" style={{ color: t.muted }}>{it.description}</p>
                       <div className="mt-auto flex items-center justify-between pt-2">
-                        {d.showPrices ? <span className="font-bold" style={{ color: t.dark ? d.accent === "#9333ea" ? "#d8b4fe" : d.accent : d.accent }}>{inr(it.price)}</span> : <span />}
+                        {d.showPrices ? <span className="font-bold" style={{ color: t.dark ? d.accent === "#9333ea" ? "#d8b4fe" : d.accent : d.accent }}>{priceLabel(it)}</span> : <span />}
                         {!it.available ? (
                           <span className="text-xs font-semibold" style={{ color: t.muted }}>Sold out</span>
                         ) : canOrder && q === 0 ? (
-                          <motion.button whileTap={{ scale: 0.85 }} onClick={() => addToCart(it, 1)} className="rounded-xl px-3.5 py-1.5 text-xs font-bold text-white shadow-md" style={{ background: gradient }}>
-                            ADD
+                          <motion.button whileTap={{ scale: 0.85 }} onClick={() => tapAdd(it)} className="rounded-xl px-3.5 py-1.5 text-xs font-bold text-white shadow-md" style={{ background: gradient }} data-testid="add-item">
+                            ADD{multi && <span className="ml-1 font-semibold opacity-80">+</span>}
+                          </motion.button>
+                        ) : canOrder && multi ? (
+                          <motion.button whileTap={{ scale: 0.9 }} onClick={() => setSizeFor(it)} className="flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-white shadow-md" style={{ background: gradient }}>
+                            {q} added <Plus className="size-3.5" />
                           </motion.button>
                         ) : canOrder ? (
                           <div className="flex items-center gap-2 rounded-xl px-1 py-0.5 text-white" style={{ background: gradient }}>
-                            <button className="p-1" onClick={() => addToCart(it, -1)} aria-label="Remove one"><Minus className="size-3.5" /></button>
+                            <button className="p-1" onClick={() => addToCart(it, -1, variantsOf(it)[0])} aria-label="Remove one"><Minus className="size-3.5" /></button>
                             <motion.span key={q} initial={{ scale: 1.5 }} animate={{ scale: 1 }} className="w-4 text-center text-sm font-bold">{q}</motion.span>
-                            <button className="p-1" onClick={() => addToCart(it, 1)} aria-label="Add one"><Plus className="size-3.5" /></button>
+                            <button className="p-1" onClick={() => addToCart(it, 1, variantsOf(it)[0])} aria-label="Add one"><Plus className="size-3.5" /></button>
                           </div>
                         ) : null}
                       </div>
@@ -365,9 +383,14 @@ export function StoreSite({
                   <h3 className={cn("text-xl font-bold", FONT[d.font])}>Your order{tableLabel ? ` · ${spotFor(store.business_type).Noun} ${tableLabel}` : ""}</h3>
                   <div className="mt-4 space-y-2">
                     {cart.map((l) => (
-                      <div key={l.item_id} className="flex items-center justify-between text-sm">
-                        <span><b>{l.qty}×</b> {l.name}</span>
-                        <span className="font-semibold">{inr(l.price * l.qty)}</span>
+                      <div key={lineKey(l)} className="flex items-center justify-between gap-2 text-sm">
+                        <span className="min-w-0 flex-1">{l.name}</span>
+                        <span className="flex items-center gap-1 rounded-lg px-1" style={{ boxShadow: `inset 0 0 0 1px ${t.border}` }}>
+                          <button className="p-1" onClick={() => changeLine(l, -1)} aria-label="Remove one"><Minus className="size-3" /></button>
+                          <b className="w-4 text-center">{l.qty}</b>
+                          <button className="p-1" onClick={() => changeLine(l, 1)} aria-label="Add one"><Plus className="size-3" /></button>
+                        </span>
+                        <span className="w-16 text-right font-semibold">{inr(l.price * l.qty)}</span>
                       </div>
                     ))}
                   </div>
@@ -400,6 +423,54 @@ export function StoreSite({
                   </button>
                 </>
               )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {sizeFor && (
+          <motion.div className={cn("z-50 flex items-end justify-center sm:items-center", preview ? "absolute inset-0" : "fixed inset-0")} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setSizeFor(null)} />
+            <motion.div
+              initial={{ y: 80 }}
+              animate={{ y: 0 }}
+              exit={{ y: 80 }}
+              transition={{ type: "spring", stiffness: 300, damping: 30 }}
+              className="relative w-full max-w-md rounded-t-3xl p-6 sm:rounded-3xl"
+              style={{ background: t.surface, color: t.text }}
+              data-testid="size-picker"
+            >
+              <button className="absolute right-4 top-4 rounded-full p-1.5" style={{ color: t.muted }} onClick={() => setSizeFor(null)} aria-label="Close"><X className="size-5" /></button>
+              <h3 className={cn("pr-8 text-xl font-bold", FONT[d.font])}>{sizeFor.name}</h3>
+              <p className="mt-0.5 text-sm" style={{ color: t.muted }}>Choose a size</p>
+              <div className="mt-4 space-y-2">
+                {variantsOf(sizeFor).map((v) => {
+                  const n = qtyOfSize(sizeFor.id, v.name);
+                  return (
+                    <div key={v.name} className="flex items-center justify-between rounded-2xl p-3" style={{ background: t.bg, boxShadow: n ? `inset 0 0 0 2px ${d.primary}` : `inset 0 0 0 1px ${t.border}` }}>
+                      <div>
+                        <p className="font-semibold">{v.name}</p>
+                        <p className="text-sm font-bold" style={{ color: t.dark ? "#d8b4fe" : d.accent }}>{inr(v.price)}</p>
+                      </div>
+                      {n === 0 ? (
+                        <button onClick={() => addToCart(sizeFor, 1, v)} className="rounded-xl px-4 py-1.5 text-xs font-bold text-white" style={{ background: gradient }} data-testid="size-add">
+                          ADD
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-2 rounded-xl px-1 py-0.5 text-white" style={{ background: gradient }}>
+                          <button className="p-1" onClick={() => addToCart(sizeFor, -1, v)} aria-label="Remove one"><Minus className="size-3.5" /></button>
+                          <span className="w-4 text-center text-sm font-bold">{n}</span>
+                          <button className="p-1" onClick={() => addToCart(sizeFor, 1, v)} aria-label="Add one"><Plus className="size-3.5" /></button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <button onClick={() => setSizeFor(null)} className="mt-5 w-full rounded-2xl py-3 font-bold text-white" style={{ background: gradient }} data-testid="size-done">
+                Done{count > 0 ? ` · ${count} item${count > 1 ? "s" : ""} in cart` : ""}
+              </button>
             </motion.div>
           </motion.div>
         )}

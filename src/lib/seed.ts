@@ -104,7 +104,7 @@ export function buildSeed(): DemoDB {
     mk("i1", "s-chai", "c-hot", "Masala Chai", 40, "Slow-brewed with ginger, cardamom and fresh milk.", true, 0),
     mk("i2", "s-chai", "c-hot", "Filter Coffee", 60, "South Indian decoction, frothy and strong.", true, 1),
     mk("i3", "s-chai", "c-hot", "Hot Chocolate", 120, "Rich Belgian cocoa topped with marshmallows.", true, 2),
-    mk("i4", "s-chai", "c-cold", "Cold Coffee", 140, "Blended with ice cream and a chocolate drizzle.", true, 0),
+    { ...mk("i4", "s-chai", "c-cold", "Cold Coffee", 140, "Blended with ice cream and a chocolate drizzle.", true, 0), variants: [{ name: "Regular", price: 140 }, { name: "Large", price: 190 }] },
     mk("i5", "s-chai", "c-cold", "Mango Lassi", 110, "Alphonso mango, thick yoghurt, a pinch of saffron.", true, 1),
     mk("i6", "s-chai", "c-cold", "Fresh Lime Soda", 80, "Sweet, salted or mixed — you choose.", true, 2),
     mk("i7", "s-chai", "c-snacks", "Samosa (2 pcs)", 50, "Crispy pastry with spiced potato filling.", true, 0),

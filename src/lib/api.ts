@@ -27,7 +27,7 @@ import type {
   KitchenSession,
   TrackedOrder,
 } from "./types";
-import { fileToDataUrl, slugify, totals, uid } from "./utils";
+import { fileToDataUrl, slugify, totals, uid, variantsOf } from "./utils";
 
 const DB_KEY = "zappshop-demo-db-v1";
 const SESSION_KEY = "zappshop-demo-session";
@@ -320,7 +320,52 @@ export const saveCategory = (row: Partial<Category> & { store_id: string }) => u
 export const deleteCategory = (id: string) => remove("categories", id);
 
 export const listItems = (storeId: string) => list("items", storeId);
-export const saveItem = (row: Partial<Item> & { store_id: string }) => upsert("items", row);
+export async function saveItem(row: Partial<Item> & { store_id: string }): Promise<Item> {
+  const sizes = variantsOf(row);
+  // With sizes, the item price is the lowest size price (used for "from ₹…" and sorting).
+  const clean = { ...row, variants: sizes, ...(sizes.length ? { price: Math.min(...sizes.map((v) => v.price)) } : {}) };
+  try {
+    return await upsert("items", clean);
+  } catch (e) {
+    // Database not updated yet (006_item_sizes.sql): save without sizes if there are none.
+    if (!sizes.length && /variants/i.test(String((e as Error).message))) {
+      const { variants: _v, ...rest } = clean;
+      void _v;
+      return upsert("items", rest);
+    }
+    throw e;
+  }
+}
+
+/** One row of a menu import: category, name, price, optional description / veg / sizes. */
+export type MenuImportRow = { category: string; name: string; price: number; description?: string; is_veg?: boolean | null; variants?: { name: string; price: number }[] };
+
+/** Add many items at once. Creates missing categories (matched by name). Returns how many items were added. */
+export async function importMenu(storeId: string, rows: MenuImportRow[], onProgress?: (done: number) => void): Promise<number> {
+  const cats = await listCategories(storeId);
+  const existing = await listItems(storeId);
+  const byName = new Map(cats.map((c) => [c.name.trim().toLowerCase(), c]));
+  let sort = existing.length;
+  let done = 0;
+  for (const r of rows) {
+    let categoryId: string | null = null;
+    const cn = r.category?.trim();
+    if (cn) {
+      let c = byName.get(cn.toLowerCase());
+      if (!c) {
+        c = await saveCategory({ store_id: storeId, name: cn, sort: byName.size });
+        byName.set(cn.toLowerCase(), c);
+      }
+      categoryId = c.id;
+    }
+    await saveItem({
+      store_id: storeId, category_id: categoryId, name: r.name.trim(), price: r.price, description: r.description ?? "",
+      image_url: "", is_veg: r.is_veg ?? null, available: true, sort: sort++, variants: r.variants ?? [],
+    });
+    onProgress?.(++done);
+  }
+  return done;
+}
 export const deleteItem = (id: string) => remove("items", id);
 
 export const listTables = (storeId: string) => list("tables", storeId);
@@ -374,7 +419,12 @@ export async function placeOrder(input: {
       if (!store || store.status !== "active") throw new Error("This store is not taking orders right now.");
       const lines = input.lines.map((l) => {
         const item = db.items.find((i) => i.id === l.item_id);
-        return { ...l, name: item?.name ?? l.name, price: item?.price ?? l.price };
+        if (!item) return l;
+        const sizes = variantsOf(item);
+        if (!sizes.length) return { ...l, name: item.name, price: item.price, variant: undefined };
+        const v = sizes.find((x) => x.name === l.variant);
+        if (!v) throw new Error(`Please choose a size for ${item.name}.`);
+        return { ...l, name: `${item.name} (${v.name})`, price: v.price };
       });
       const t = totals(lines, store.tax_rate);
       const number = Math.max(100, ...db.orders.filter((o) => o.store_id === store.id).map((o) => o.number)) + 1;
@@ -392,7 +442,7 @@ export async function placeOrder(input: {
     p_name: input.customerName,
     p_phone: input.customerPhone,
     p_note: input.note,
-    p_lines: input.lines.map((l) => ({ item_id: l.item_id, qty: l.qty })),
+    p_lines: input.lines.map((l) => ({ item_id: l.item_id, qty: l.qty, ...(l.variant ? { variant: l.variant } : {}) })),
   };
   const v2 = await supabase().rpc("place_order_v2", args);
   if (!v2.error) return v2.data as { id: string; number: number };

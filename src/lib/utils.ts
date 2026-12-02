@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { Line, PlanId } from "./types";
+import type { Item, Line, PlanId, Variant } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -73,6 +73,26 @@ export const PLANS: Record<
     features: ["Everything in Starter", "Unlimited items & tables", "Staff accounts", "Advanced reports", "Custom domain"],
   },
 };
+
+/** Valid sizes of an item (empty = single price). */
+export function variantsOf(it: Pick<Item, "variants">): Variant[] {
+  return (Array.isArray(it.variants) ? it.variants : []).filter((v) => v && v.name?.trim() && Number(v.price) >= 0).map((v) => ({ name: v.name.trim(), price: Number(v.price) }));
+}
+
+/** "₹199" or "from ₹199" for items with sizes. */
+export function priceLabel(it: Pick<Item, "price" | "variants">) {
+  const v = variantsOf(it);
+  if (v.length <= 1) return inr(v[0]?.price ?? it.price);
+  return `from ${inr(Math.min(...v.map((x) => x.price)))}`;
+}
+
+/** Same item + same size = same cart line. */
+export const lineKey = (l: Pick<Line, "item_id" | "variant" | "name">) => `${l.item_id ?? l.name}::${l.variant ?? ""}`;
+
+/** Cart line for an item, with the chosen size if any. */
+export function lineFor(it: Pick<Item, "id" | "name" | "price">, v?: Variant | null): Line {
+  return v ? { item_id: it.id, name: `${it.name} (${v.name})`, price: v.price, qty: 1, variant: v.name } : { item_id: it.id, name: it.name, price: it.price, qty: 1 };
+}
 
 /** Extra time after a paid plan ends before limits drop (covers a late autopay charge). */
 export const PLAN_GRACE_DAYS = 2;

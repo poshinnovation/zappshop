@@ -8,8 +8,8 @@ import { Receipt } from "@/components/Receipt";
 import { Badge, Button, Card, errMsg, Input, Modal, PageHeader, toast } from "@/components/ui";
 import { createInvoice, listInvoices, listItems } from "@/lib/api";
 import { useAsync } from "@/lib/hooks";
-import type { Invoice, Line, PaymentMode } from "@/lib/types";
-import { cn, inr, totals } from "@/lib/utils";
+import type { Invoice, Item, Line, PaymentMode } from "@/lib/types";
+import { cn, inr, lineFor, lineKey, priceLabel, totals, variantsOf } from "@/lib/utils";
 import { itemEmoji } from "@/components/store/emoji";
 
 export default function BillingPage() {
@@ -24,16 +24,22 @@ export default function BillingPage() {
   const [mode, setMode] = useState<PaymentMode>("cash");
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<Invoice | null>(null);
+  const [sizeFor, setSizeFor] = useState<Item | null>(null);
 
   const filtered = useMemo(() => (items.data ?? []).filter((i) => i.available && i.name.toLowerCase().includes(q.toLowerCase())), [items.data, q]);
   const t = totals(lines, store.tax_rate, Number(discount) || 0);
 
   function add(line: Line) {
     setLines((ls) => {
-      const i = ls.findIndex((l) => l.item_id && l.item_id === line.item_id);
+      const i = line.item_id ? ls.findIndex((l) => lineKey(l) === lineKey(line)) : -1;
       if (i >= 0) return ls.map((l, k) => (k === i ? { ...l, qty: l.qty + 1 } : l));
       return [...ls, line];
     });
+  }
+  function tap(it: Item) {
+    const sizes = variantsOf(it);
+    if (sizes.length > 1) setSizeFor(it);
+    else add(lineFor(it, sizes[0]));
   }
   const qty = (i: number, d: number) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, qty: Math.max(1, l.qty + d) } : l)));
 
@@ -93,7 +99,7 @@ export default function BillingPage() {
                     key={it.id}
                     whileHover={{ y: -3 }}
                     whileTap={{ scale: 0.95 }}
-                    onClick={() => add({ item_id: it.id, name: it.name, price: it.price, qty: 1 })}
+                    onClick={() => tap(it)}
                     className="rounded-2xl border border-ink/5 bg-white p-3 text-left shadow-sm transition hover:border-zpurple-soft hover:shadow-lg hover:shadow-zpurple/10"
                   >
                     {it.image_url ? (
@@ -103,7 +109,7 @@ export default function BillingPage() {
                       <span className="mb-2 grid h-16 place-items-center rounded-xl bg-zpink-50 text-3xl">{itemEmoji(it.name)}</span>
                     )}
                     <p className="truncate text-sm font-semibold">{it.name}</p>
-                    <p className="text-sm font-bold text-zpurple">{inr(it.price)}</p>
+                    <p className="text-sm font-bold text-zpurple">{priceLabel(it)}</p>
                   </motion.button>
                 ))}
               </div>
@@ -191,6 +197,26 @@ export default function BillingPage() {
           {invoices.data?.length === 0 && <p className="py-8 text-center text-sm text-ink/45">No bills yet</p>}
         </div>
       </Card>
+
+      <Modal open={!!sizeFor} onClose={() => setSizeFor(null)} title={sizeFor ? `${sizeFor.name}: choose size` : ""}>
+        {sizeFor && (
+          <div className="grid grid-cols-2 gap-2" data-testid="bill-size-picker">
+            {variantsOf(sizeFor).map((v) => (
+              <button
+                key={v.name}
+                onClick={() => {
+                  add(lineFor(sizeFor, v));
+                  setSizeFor(null);
+                }}
+                className="rounded-2xl border border-ink/10 p-4 text-left transition hover:border-zpurple hover:bg-zpink-50"
+              >
+                <p className="font-semibold">{v.name}</p>
+                <p className="font-bold text-zpurple">{inr(v.price)}</p>
+              </button>
+            ))}
+          </div>
+        )}
+      </Modal>
 
       <Modal open={!!done} onClose={() => setDone(null)} title={done ? `Bill #${done.number} saved ✓` : ""}>
         {done && <Receipt store={store} invoice={done} />}

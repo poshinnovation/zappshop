@@ -20,10 +20,11 @@ export async function POST(req: Request) {
     if (!user.user) throw new HttpError(401, "Please log in again.");
     const { data: store } = await db.from("stores").select("id, name, plan, plan_expires_at").eq("id", storeId).maybeSingle();
     if (!store) throw new HttpError(403, "Store not found.");
-    const { data: existing } = await db.from("plan_subscriptions").select("status").eq("store_id", storeId).maybeSingle();
-    if (existing && (existing.status === "active" || existing.status === "authenticated")) {
-      throw new HttpError(409, "Autopay is already on. Turn it off first to change plans.");
-    }
+    const { data: existing } = await db.from("plan_subscriptions").select("status, plan, subscription_id").eq("store_id", storeId).maybeSingle();
+    const running = existing && (existing.status === "active" || existing.status === "authenticated");
+    if (running && existing.plan === plan) throw new HttpError(409, "Autopay is already on for this plan.");
+    // Switching plans: the old autopay is cancelled only after the new one is paid.
+    const replaces = running ? existing.subscription_id : "";
 
     const full = PLANS[plan].price;
     const planId = await ensureRazorpayPlan(plan, PLANS[plan].name, full * 100);
@@ -37,7 +38,7 @@ export async function POST(req: Request) {
       total_count: 60, // up to 5 years; the owner can stop any time
       quantity: 1,
       customer_notify: 1,
-      notes: { store_id: store.id, plan, store_name: String(store.name).slice(0, 200), user_id: user.user.id },
+      notes: { store_id: store.id, plan, store_name: String(store.name).slice(0, 200), user_id: user.user.id, ...(replaces ? { replaces } : {}) },
     };
     let firstCharge = full;
     if (offerOn || paidUntil > now) {
