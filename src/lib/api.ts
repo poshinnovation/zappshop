@@ -390,6 +390,41 @@ export async function importMenu(storeId: string, rows: MenuImportRow[], onProgr
 }
 export const deleteItem = (id: string) => remove("items", id);
 
+/** Groups of items listed more than once (same name in the same category), oldest first. */
+export function findDuplicates(items: Item[], categories: Category[]): Item[][] {
+  const cn = new Map(categories.map((c) => [c.id, c.name]));
+  const groups = new Map<string, Item[]>();
+  for (const it of [...items].sort((x, y) => x.sort - y.sort)) {
+    const k = importKey(it.category_id ? cn.get(it.category_id) : "", it.name);
+    groups.set(k, [...(groups.get(k) ?? []), it]);
+  }
+  return [...groups.values()].filter((g) => g.length > 1);
+}
+
+/**
+ * Merge each duplicate group into one item: keep the first-added one (its photo,
+ * sold-out status and position), fill in anything it is missing (photo,
+ * description, sizes) from the copies, then delete the copies.
+ */
+export async function mergeDuplicates(groups: Item[][], onProgress?: (done: number) => void): Promise<number> {
+  let removed = 0;
+  let done = 0;
+  for (const g of groups) {
+    const keep = g.find((it) => it.image_url) ?? g[0];
+    const others = g.filter((it) => it.id !== keep.id);
+    const desc = keep.description?.trim() || others.find((o) => o.description?.trim())?.description || "";
+    const img = keep.image_url || others.find((o) => o.image_url)?.image_url || "";
+    const sizes = (keep.variants?.length ? keep.variants : others.find((o) => o.variants?.length)?.variants) ?? [];
+    await saveItem({ ...keep, description: desc, image_url: img, variants: sizes });
+    for (const o of others) {
+      await deleteItem(o.id);
+      removed++;
+    }
+    onProgress?.(++done);
+  }
+  return removed;
+}
+
 export const listTables = (storeId: string) => list("tables", storeId);
 export const saveTable = (row: Partial<DiningTable> & { store_id: string }) => upsert("tables", row);
 export const deleteTable = (id: string) => remove("tables", id);

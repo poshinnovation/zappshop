@@ -8,7 +8,7 @@ import { useStore } from "@/components/portal/StoreContext";
 import { itemEmoji } from "@/components/store/emoji";
 import { itemPhoto } from "@/components/store/photos";
 import { Badge, Button, Card, EmptyState, errMsg, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, toast, Toggle } from "@/components/ui";
-import { deleteCategory, deleteItem, importKey, importMenu, listCategories, listItems, saveCategory, saveItem, type MenuImportRow } from "@/lib/api";
+import { deleteCategory, deleteItem, findDuplicates, importKey, importMenu, mergeDuplicates, listCategories, listItems, saveCategory, saveItem, type MenuImportRow } from "@/lib/api";
 import { useAsync } from "@/lib/hooks";
 import { MENU_TEMPLATE, parseMenuCsv } from "@/lib/menu-import";
 import type { Category, Item } from "@/lib/types";
@@ -38,6 +38,7 @@ export default function MenuPage() {
   const [saving, setSaving] = useState(false);
   const [imp, setImp] = useState<{ rows: MenuImportRow[]; errors: string[]; file: string } | null>(null);
   const [importing, setImporting] = useState<number | null>(null);
+  const [merging, setMerging] = useState<number | null>(null);
 
   if (loading && !data) return <Spinner />;
   const categories = data?.categories ?? [];
@@ -48,6 +49,7 @@ export default function MenuPage() {
   const have = new Set(items.map((it) => importKey(it.category_id ? catName.get(it.category_id) : "", it.name)));
   const impNew = imp ? imp.rows.filter((r) => !have.has(importKey(r.category, r.name))).length : 0;
   const impUpd = imp ? imp.rows.length - impNew : 0;
+  const dupGroups = findDuplicates(items, categories);
   const showProducts = store.business_type === "retail" || store.business_type === "grocery" || store.business_type === "pharmacy";
 
   const setSizes = (sizes: SizeRow[]) => draft && setDraft({ ...draft, sizes });
@@ -105,6 +107,20 @@ export default function MenuPage() {
     }
   }
 
+  async function runMerge() {
+    if (!confirm(`Merge ${dupGroups.length} dishes that are listed twice? Each keeps its photo and gets the description from its copy; the extra copy is deleted.`)) return;
+    setMerging(0);
+    try {
+      const n = await mergeDuplicates(dupGroups, setMerging);
+      toast.success(`Merged: removed ${n} duplicate${n === 1 ? "" : "s"}`);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setMerging(null);
+      reload();
+    }
+  }
+
   function downloadSample() {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([MENU_TEMPLATE], { type: "text/csv" }));
@@ -137,6 +153,17 @@ export default function MenuPage() {
           </>
         }
       />
+
+      {dupGroups.length > 0 && (
+        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl bg-amber-50 p-4 ring-1 ring-amber-200" data-testid="dup-banner">
+          <p className="flex-1 text-sm text-amber-900">
+            <b>{dupGroups.length} dish{dupGroups.length === 1 ? " is" : "es are"} listed twice</b> (same name in the same category). Merge them into one: photos and descriptions are kept.
+          </p>
+          <Button onClick={runMerge} loading={merging !== null} data-testid="merge-dups">
+            {merging !== null ? `Merging… ${merging}/${dupGroups.length}` : "Merge duplicates"}
+          </Button>
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[260px_1fr]">
         <Card className="h-fit p-3">
