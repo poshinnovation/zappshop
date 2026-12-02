@@ -5,7 +5,7 @@ import { BellRing, CheckCircle2, ChefHat, ChevronDown, ChevronLeft, ChevronRight
 import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { placeOrder } from "@/lib/api";
 import type { Category, Item, Line, SectionId, Store, ThemeId, Variant } from "@/lib/types";
-import { cn, inr, lineFor, lineKey, priceLabel, spotFor, totals, uid, variantsOf } from "@/lib/utils";
+import { cn, inr, lineFor, lineKey, spotFor, totals, uid, variantsOf } from "@/lib/utils";
 import { itemEmoji } from "./emoji";
 import { itemPhoto } from "./photos";
 import { lookOf, MenuItemCard } from "./MenuItemCard";
@@ -77,13 +77,19 @@ export function StoreSite({
   // Category slides: one category at a time.
   const [slide, setSlide] = useState({ i: 0, dir: 1 });
   const slideIdx = Math.min(slide.i, Math.max(0, allGroups.length - 1));
+  const [turned, setTurned] = useState(false);
   const goSlide = (i: number) => {
     if (i < 0 || i >= allGroups.length) return;
     setSlide({ i, dir: i > slideIdx ? 1 : -1 });
+    setTurned(true);
     document.getElementById(`chip-${store.id}-${allGroups[i].id}`)?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    const book = document.getElementById(`book-${store.id}`);
+    if (book && book.getBoundingClientRect().top < 0) book.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   // Folding categories: which are open (first one by default).
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [catSheet, setCatSheet] = useState(false);
+  const [jumped, setJumped] = useState<string | null>(null);
   const isOpen = (id: string, k: number) => open[id] ?? k === 0;
 
   const count = cart.reduce((s, l) => s + l.qty, 0);
@@ -169,7 +175,7 @@ export function StoreSite({
     const q = qtyOf(it.id);
     const multi = variantsOf(it).length > 1;
     const strip = look.menuStyle === "strip";
-    const btn = strip ? "rounded-lg px-2.5 py-1 text-[11px]" : "rounded-xl px-3.5 py-1.5 text-xs";
+    const btn = strip ? "rounded-lg px-2 py-1 text-[10px]" : "rounded-xl px-3.5 py-1.5 text-xs";
     const action = !it.available ? (
       <span className="text-xs font-semibold" style={{ color: t.muted }}>Sold out</span>
     ) : canOrder && q === 0 ? (
@@ -181,10 +187,10 @@ export function StoreSite({
         {q} added <Plus className="size-3.5" />
       </motion.button>
     ) : canOrder ? (
-      <div className={cn("flex items-center rounded-xl px-1 py-0.5 text-white", strip ? "gap-1" : "gap-2")} style={{ background: gradient }}>
-        <button className="p-1" onClick={() => addToCart(it, -1, variantsOf(it)[0])} aria-label="Remove one"><Minus className="size-3.5" /></button>
-        <motion.span key={q} initial={{ scale: 1.5 }} animate={{ scale: 1 }} className="w-4 text-center text-sm font-bold">{q}</motion.span>
-        <button className="p-1" onClick={() => addToCart(it, 1, variantsOf(it)[0])} aria-label="Add one"><Plus className="size-3.5" /></button>
+      <div className={cn("flex items-center rounded-xl px-1 py-0.5 text-white", strip ? "gap-0.5" : "gap-2")} style={{ background: gradient }}>
+        <button className={strip ? "p-0.5" : "p-1"} onClick={() => addToCart(it, -1, variantsOf(it)[0])} aria-label="Remove one"><Minus className={strip ? "size-3" : "size-3.5"} /></button>
+        <motion.span key={q} initial={{ scale: 1.5 }} animate={{ scale: 1 }} className={cn("w-4 text-center font-bold", strip ? "text-xs" : "text-sm")}>{q}</motion.span>
+        <button className={strip ? "p-0.5" : "p-1"} onClick={() => addToCart(it, 1, variantsOf(it)[0])} aria-label="Add one"><Plus className={strip ? "size-3" : "size-3.5"} /></button>
       </div>
     ) : null;
     return (
@@ -194,7 +200,8 @@ export function StoreSite({
         index={i}
         photo={itemPhoto(it)}
         emoji={itemEmoji(it.name)}
-        price={d.showPrices ? <span className="font-bold" style={{ color: priceColor }}>{priceLabel(it)}</span> : <span />}
+        price={d.showPrices ? priceNode(it) : <span />}
+        showVeg={d.showVeg !== false}
         action={action}
         look={look}
         t={t}
@@ -205,6 +212,101 @@ export function StoreSite({
       />
     );
   };
+
+  const priceNode = (it: Item) => {
+    const sizes = variantsOf(it);
+    const from = sizes.length > 1;
+    const amount = from ? Math.min(...sizes.map((v) => v.price)) : (sizes[0]?.price ?? it.price);
+    return (
+      <span className="font-bold" style={{ color: priceColor }}>
+        {from && <span className="mr-0.5 text-[0.7em] font-medium opacity-75">from</span>}
+        {inr(amount)}
+      </span>
+    );
+  };
+
+  /* ---- Category picker: chips · dropdown · grid ---- */
+  const picker = d.catPicker ?? "chips";
+  // With dropdown / grid, "scroll all" shows every category and the picker jumps to it.
+  const jumpTo = (id: string) => {
+    setJumped(id);
+    setCatSheet(false);
+    document.getElementById(`sec-${store.id}-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const pickerBar = (current: { id: string; name: string } | undefined, choose: (id: string, k: number) => void) => {
+    if (picker === "dropdown") {
+      return (
+        <>
+        <div className="sticky top-0 z-10 -mx-4 mb-4 px-4 py-3" style={{ background: t.bg }}>
+          <button
+            onClick={() => setCatSheet(true)}
+            className="flex w-full items-center gap-2 rounded-2xl px-4 py-3 text-left font-bold shadow-sm"
+            style={{ background: t.surface, boxShadow: `0 0 0 1px ${t.border}, 0 8px 20px -14px ${d.primary}66` }}
+            data-testid="cat-dropdown"
+          >
+            <span className="grid size-7 place-items-center rounded-lg text-white" style={{ background: gradient }}>☰</span>
+            <span className={cn("min-w-0 flex-1 truncate", FONT[d.font])}>{current?.name ?? "Categories"}</span>
+            <span className="text-xs font-semibold" style={{ color: t.muted }}>{allGroups.length} categories</span>
+            <ChevronDown className="size-4" style={{ color: t.muted }} />
+          </button>
+        </div>
+        <AnimatePresence>
+            {catSheet && (
+              <motion.div className={cn("z-50 flex items-end justify-center sm:items-center", preview ? "absolute inset-0" : "fixed inset-0")} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={() => setCatSheet(false)} />
+                <motion.div
+                  initial={{ y: 60 }}
+                  animate={{ y: 0 }}
+                  exit={{ y: 60 }}
+                  className="relative max-h-[80%] w-full max-w-md overflow-y-auto rounded-t-3xl p-5 sm:rounded-3xl"
+                  style={{ background: t.surface, color: t.text }}
+                  data-testid="cat-sheet"
+                >
+                  <p className={cn("mb-3 text-lg font-bold", FONT[d.font])}>Categories</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {allGroups.map((g, k) => (
+                      <button
+                        key={g.id}
+                        onClick={() => { setCatSheet(false); choose(g.id, k); }}
+                        className="flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold"
+                        style={current?.id === g.id ? { background: gradient, color: "#fff" } : { background: t.bg, boxShadow: `inset 0 0 0 1px ${t.border}` }}
+                      >
+                        <span className="min-w-0 truncate">{g.name}</span>
+                        <span className="shrink-0 text-xs opacity-70">{g.items.length}</span>
+                      </button>
+                    ))}
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </>
+      );
+    }
+    if (picker === "grid") {
+      return (
+        <div className="mb-5 flex flex-wrap gap-2" data-testid="cat-grid">
+          {allGroups.map((g, k) => (
+            <button
+              key={g.id}
+              onClick={() => choose(g.id, k)}
+              className="rounded-full px-3 py-1.5 text-xs font-semibold"
+              style={current?.id === g.id ? { background: gradient, color: "#fff" } : { background: t.surface, boxShadow: `inset 0 0 0 1px ${t.border}` }}
+            >
+              {g.name} <span className="opacity-60">{g.items.length}</span>
+            </button>
+          ))}
+        </div>
+      );
+    }
+    return null;
+  };
+  const nextLink = (k: number, go: () => void) =>
+    k < allGroups.length - 1 ? (
+      <button onClick={go} className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-semibold" style={{ background: t.surface, boxShadow: `inset 0 0 0 1px ${t.border}`, color: priceColor }} data-testid="next-section">
+        Next: {allGroups[k + 1].name} <ChevronRight className="size-4" />
+      </button>
+    ) : null;
 
   const chip = (c: { id: string; name: string }, on: boolean, onClick: () => void, n?: number) => (
     <button
@@ -239,30 +341,94 @@ export function StoreSite({
     const g = allGroups[slideIdx];
     menuBody = (
       <>
-        {chipBar(allGroups.map((c, k) => chip(c, k === slideIdx, () => goSlide(k), c.items.length)))}
-        <div className="relative overflow-hidden" data-testid="cat-slides">
+        {picker === "chips" ? chipBar(allGroups.map((c, k) => chip(c, k === slideIdx, () => goSlide(k), c.items.length))) : pickerBar(g, (_, k) => goSlide(k))}
+        <div id={`book-${store.id}`} className="relative scroll-mt-20 pr-3" style={{ perspective: 1600 }} data-testid="cat-slides">
+          {/* Edges of the next pages, stacked like a book */}
+          {[2, 1].map((n) =>
+            slideIdx + n < allGroups.length ? (
+              <div
+                key={n}
+                aria-hidden
+                className="absolute inset-y-0 rounded-2xl"
+                style={{ left: n * 5, right: 12 - n * 5, top: n * 4, bottom: n * 4, background: t.surface, boxShadow: `0 0 0 1px ${t.border}, 0 6px 16px -10px rgba(0,0,0,.25)`, zIndex: 0 }}
+              />
+            ) : null,
+          )}
+          {/* Bookmark tab with the next category, peeking out on the right */}
+          {slideIdx < allGroups.length - 1 && (
+            <button
+              onClick={() => goSlide(slideIdx + 1)}
+              className="absolute -right-1 top-6 z-20 flex max-h-40 items-center rounded-l-lg rounded-r-md px-1 py-2 text-[10px] font-bold text-white shadow-lg"
+              style={{ background: gradient, writingMode: "vertical-rl" }}
+              aria-label={`Next page: ${allGroups[slideIdx + 1].name}`}
+            >
+              <span className="truncate">{allGroups[slideIdx + 1].name}</span>
+            </button>
+          )}
           <AnimatePresence mode="popLayout" initial={false} custom={slide.dir}>
             <motion.div
               key={g.id}
               custom={slide.dir}
-              initial={{ x: slide.dir * 320, opacity: 0, rotateY: slide.dir * 18 }}
-              animate={{ x: 0, opacity: 1, rotateY: 0 }}
-              exit={{ x: slide.dir * -320, opacity: 0, rotateY: slide.dir * -18 }}
-              transition={{ type: "spring", stiffness: 260, damping: 30 }}
+              variants={{
+                enter: (dir: number) => (dir > 0 ? { opacity: 0.5, scale: 0.97, rotateY: 0, zIndex: 1 } : { rotateY: -105, opacity: 1, scale: 1, zIndex: 3 }),
+                center: { rotateY: 0, opacity: 1, scale: 1, zIndex: 2, transition: { duration: 0.65, ease: [0.25, 0.8, 0.3, 1] } },
+                exit: (dir: number) =>
+                  dir > 0 ? { rotateY: -105, zIndex: 3, transition: { duration: 0.65, ease: [0.45, 0, 0.55, 1] } } : { opacity: 0, scale: 0.97, zIndex: 1, transition: { duration: 0.35 } },
+              }}
+              initial="enter"
+              animate="center"
+              exit="exit"
               drag="x"
               dragConstraints={{ left: 0, right: 0 }}
-              dragElastic={0.25}
+              dragElastic={0.18}
               dragDirectionLock
               onDragEnd={(_, info) => {
-                if (info.offset.x < -70 || info.velocity.x < -400) goSlide(slideIdx + 1);
-                else if (info.offset.x > 70 || info.velocity.x > 400) goSlide(slideIdx - 1);
+                if (info.offset.x < -60 || info.velocity.x < -380) goSlide(slideIdx + 1);
+                else if (info.offset.x > 60 || info.velocity.x > 380) goSlide(slideIdx - 1);
               }}
-              style={{ transformPerspective: 1000, touchAction: "pan-y" }}
+              className="relative rounded-2xl p-3 pb-10"
+              style={{
+                transformOrigin: "left center",
+                backfaceVisibility: "hidden",
+                touchAction: "pan-y",
+                background: t.surface,
+                boxShadow: `0 0 0 1px ${t.border}, 0 18px 40px -20px rgba(0,0,0,.35)`,
+              }}
+              data-testid="book-page"
             >
+              {/* Spine shading on the left edge */}
+              <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-5 rounded-l-2xl" style={{ background: "linear-gradient(90deg, rgba(0,0,0,.10), transparent)" }} />
+              <div className="mb-1 flex items-center justify-between text-[11px] font-semibold" style={{ color: t.muted }}>
+                <span>Page {slideIdx + 1} of {allGroups.length}</span>
+                {slideIdx < allGroups.length - 1 && <span>Next: {allGroups[slideIdx + 1].name} →</span>}
+              </div>
               {heading(g)}
               <div className={cn("grid", gridCls)}>{g.items.map(renderCard)}</div>
+              {/* Turned-up corner: tap to turn the page */}
+              {slideIdx < allGroups.length - 1 && (
+                <button
+                  onClick={() => goSlide(slideIdx + 1)}
+                  aria-label="Turn page"
+                  className="absolute bottom-0 right-0 size-9 rounded-br-2xl"
+                  style={{ background: `linear-gradient(315deg, ${t.bg} 45%, ${d.primary}55 50%, ${t.surface} 56%)`, filter: "drop-shadow(-2px -2px 3px rgba(0,0,0,.12))" }}
+                />
+              )}
             </motion.div>
           </AnimatePresence>
+          {/* First-time hint: there are more pages */}
+          {!turned && slideIdx === 0 && allGroups.length > 1 && (
+            <motion.button
+              onClick={() => goSlide(1)}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1, x: [0, -10, 0] }}
+              transition={{ opacity: { delay: 0.6 }, x: { repeat: Infinity, duration: 1.4, ease: "easeInOut" } }}
+              className="absolute bottom-3 right-6 z-30 flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold text-white shadow-xl"
+              style={{ background: "rgba(15,23,42,.85)" }}
+              data-testid="swipe-hint"
+            >
+              <ChevronLeft className="size-3.5" /> Swipe for {allGroups[1].name}
+            </motion.button>
+          )}
         </div>
         <div className="mt-5 flex items-center justify-between gap-2">
           <button
@@ -316,7 +482,9 @@ export function StoreSite({
   } else if (look.catNav === "rows") {
     menuBody = (
       <>
-        {chipBar(allGroups.map((c) => chip(c, false, () => document.getElementById(`row-${store.id}-${c.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }))))}
+        {picker === "chips"
+          ? chipBar(allGroups.map((c) => chip(c, false, () => document.getElementById(`row-${store.id}-${c.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }))))
+          : pickerBar(allGroups.find((g) => g.id === jumped), (id) => { setJumped(id); document.getElementById(`row-${store.id}-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }); })}
         {allGroups.map((g) => (
           <div key={g.id} id={`row-${store.id}-${g.id}`} className="mb-6 scroll-mt-16" data-testid="cat-row">
             <div className="flex items-center justify-between">
@@ -337,13 +505,20 @@ export function StoreSite({
   } else {
     menuBody = (
       <>
-        {chipBar([{ id: "all", name: "All" }, ...cats, ...(uncategorised.length ? [{ id: "other", name: "More" }] : [])].map((c) => chip(c, activeCat === c.id, () => setActiveCat(c.id))))}
-        {groups.map((g) => (
-          <div key={g.id} className={look.menuStyle === "strip" ? "mb-6" : "mb-8"}>
-            {heading(g)}
-            <div className={cn("grid", gridCls)}>{g.items.map(renderCard)}</div>
-          </div>
-        ))}
+        {picker === "chips"
+          ? chipBar([{ id: "all", name: "All" }, ...cats, ...(uncategorised.length ? [{ id: "other", name: "More" }] : [])].map((c) => chip(c, activeCat === c.id, () => setActiveCat(c.id))))
+          : pickerBar(allGroups.find((g) => g.id === jumped) ?? allGroups[0], (id) => jumpTo(id))}
+        {(picker === "chips" ? groups : allGroups).map((g) => {
+          const k = allGroups.findIndex((x) => x.id === g.id);
+          return (
+            <div key={g.id} id={`sec-${store.id}-${g.id}`} className={cn("scroll-mt-20", look.menuStyle === "strip" ? "mb-6" : "mb-8")}>
+              {heading(g)}
+              <div className={cn("grid", gridCls)}>{g.items.map(renderCard)}</div>
+              {picker === "chips" && activeCat !== "all" && nextLink(k, () => setActiveCat(allGroups[k + 1].id))}
+              {picker !== "chips" && nextLink(k, () => jumpTo(allGroups[k + 1].id))}
+            </div>
+          );
+        })}
       </>
     );
   }

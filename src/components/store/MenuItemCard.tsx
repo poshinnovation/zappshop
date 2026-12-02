@@ -63,6 +63,7 @@ export function MenuItemCard({
   index,
   root,
   showImages,
+  showVeg = true,
 }: {
   it: Item;
   photo: string | null;
@@ -76,6 +77,7 @@ export function MenuItemCard({
   index: number;
   root?: RefObject<HTMLDivElement | null>;
   showImages: boolean;
+  showVeg?: boolean;
 }) {
   const { menuStyle, imageShape, cardEffect, entrance, corners, size, columns } = look;
   // Narrow cards (small size in 2+ columns, or 3 columns): hide descriptions, stack price & button.
@@ -130,7 +132,7 @@ export function MenuItemCard({
       </span>
     );
 
-  const name = <p className={cn("font-bold leading-tight", fontClass, sm || narrow ? "text-[13px]" : lg ? "text-lg" : "", narrow && "line-clamp-2")}>{veg(it)}{it.name}</p>;
+  const name = <p className={cn("font-bold leading-tight", fontClass, sm || narrow ? "text-[13px]" : lg ? "text-lg" : "", narrow && "line-clamp-2")}>{showVeg && vegDot(it)}{it.name}</p>;
   const desc = it.description && !narrow ? <p className={cn("mt-0.5 text-xs", sm ? "line-clamp-1" : "line-clamp-2")} style={{ color: t.muted }}>{it.description}</p> : null;
   // Price + button: side by side, or stacked when the card is narrow.
   const foot = (cls = "") =>
@@ -148,8 +150,8 @@ export function MenuItemCard({
     body = (
       <div className="flex min-h-11 items-center gap-2.5 px-2.5 py-1.5">
         {showImages && img(cn("size-8 shrink-0", imageShape === "circle" ? "rounded-full" : imageShape === "square" ? "rounded-none" : "rounded-lg"))}
-        <p className={cn("min-w-0 flex-1 truncate text-sm font-semibold", fontClass)}>{veg(it)}{it.name}</p>
-        <span className="shrink-0 whitespace-nowrap text-sm">{price}</span>
+        <p className={cn("line-clamp-2 min-w-0 flex-1 text-[13px] font-semibold leading-snug", fontClass)}>{it.name}</p>
+        <span className="shrink-0 whitespace-nowrap text-xs">{price}</span>
         <div className="shrink-0">{action}</div>
       </div>
     );
@@ -159,7 +161,7 @@ export function MenuItemCard({
         {showImages && imageShape === "circle" && img(cn("shrink-0 rounded-full", sm ? "size-9" : lg ? "size-16" : "size-12"))}
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
-            <span className={cn("font-bold leading-tight", fontClass)}>{veg(it)}{it.name}</span>
+            <span className={cn("font-bold leading-tight", fontClass)}>{showVeg && vegDot(it)}{it.name}</span>
             <span className="mb-1 min-w-3 flex-1 border-b border-dotted opacity-50" style={{ borderColor: t.muted }} />
             <span className="shrink-0 whitespace-nowrap">{price}</span>
           </div>
@@ -260,6 +262,6 @@ export function MenuItemCard({
   );
 }
 
-function veg(it: Item) {
+function vegDot(it: Item) {
   return it.is_veg !== null ? <span className={cn("mr-1.5 inline-block size-2.5 rounded-sm align-middle", it.is_veg ? "bg-emerald-500" : "bg-red-500")} /> : null;
 }

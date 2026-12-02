@@ -59,6 +59,10 @@ export type StoreDesign = {
   columns?: 1 | 2 | 3;
   /** How customers move between categories. */
   catNav?: CatNav;
+  /** How the category list is shown: sideways chips, a dropdown list, or all names in a grid. */
+  catPicker?: "chips" | "dropdown" | "grid";
+  /** Show the green/red veg dot next to dish names (default on). */
+  showVeg?: boolean;
   logoShape?: "rounded" | "circle" | "square";
   logoSize?: "md" | "lg" | "xl";
   heroAlign?: "left" | "center";

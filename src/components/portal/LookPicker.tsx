@@ -117,6 +117,21 @@ export function LookPicker({ design, onChange }: { design: StoreDesign; onChange
         </p>
       </div>
 
+      {look.catNav !== "accordion" && (
+        <div>
+          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink/50">Category list</p>
+          <div className="grid grid-cols-3 gap-2">
+            {([
+              ["chips", "Sideways chips", <span key="c" className="flex w-12 gap-0.5 overflow-hidden">{[0, 1, 2, 3].map((k) => <span key={k} className="h-3 w-4 shrink-0 rounded-full bg-current opacity-40" />)}</span>],
+              ["dropdown", "Dropdown", <span key="d" className="flex w-12 items-center justify-between rounded border border-current/40 px-1 py-0.5"><span className="h-1.5 w-6 rounded-sm bg-current opacity-50" /><span className="text-[9px] leading-none">▾</span></span>],
+              ["grid", "All names", <span key="g" className="flex w-12 flex-wrap gap-0.5">{[5, 3, 4, 3, 5, 2].map((w, k) => <span key={k} className="h-2 rounded-full bg-current opacity-40" style={{ width: w * 3 }} />)}</span>],
+            ] as const).map(([id, label, draw]) => (
+              <Opt key={id} on={(design.catPicker ?? "chips") === id} onClick={() => onChange({ catPicker: id })} label={label} testid={`picker-${id}`}>{draw}</Opt>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="grid gap-5 sm:grid-cols-2">
         <div>
           <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink/50">Card size</p>

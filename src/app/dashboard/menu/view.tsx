@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { ArrowDown, ArrowUp, Download, FileUp, Pencil, Plus, Trash2, UtensilsCrossed, X } from "lucide-react";
 import { useState } from "react";
 import { ImagePicker } from "@/components/ImagePicker";
+import { PrintMenuButton } from "@/components/portal/PrintMenu";
 import { useStore } from "@/components/portal/StoreContext";
 import { itemEmoji } from "@/components/store/emoji";
 import { itemPhoto } from "@/components/store/photos";
@@ -144,6 +145,7 @@ export default function MenuPage() {
         subtitle={`${items.length} of ${limit === Infinity ? "unlimited" : limit} items used on the ${PLANS[activePlan(store)].name} plan`}
         actions={
           <>
+            <PrintMenuButton store={store} categories={categories} items={items} />
             <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-ink/10 bg-white px-4 text-sm font-semibold transition hover:border-zpurple/40" data-testid="import-menu">
               <FileUp className="size-4" /> Import menu
               <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ""; }} />
