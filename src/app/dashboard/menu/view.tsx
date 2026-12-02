@@ -8,7 +8,7 @@ import { useStore } from "@/components/portal/StoreContext";
 import { itemEmoji } from "@/components/store/emoji";
 import { itemPhoto } from "@/components/store/photos";
 import { Badge, Button, Card, EmptyState, errMsg, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, toast, Toggle } from "@/components/ui";
-import { deleteCategory, deleteItem, importMenu, listCategories, listItems, saveCategory, saveItem, type MenuImportRow } from "@/lib/api";
+import { deleteCategory, deleteItem, importKey, importMenu, listCategories, listItems, saveCategory, saveItem, type MenuImportRow } from "@/lib/api";
 import { useAsync } from "@/lib/hooks";
 import { MENU_TEMPLATE, parseMenuCsv } from "@/lib/menu-import";
 import type { Category, Item } from "@/lib/types";
@@ -44,6 +44,10 @@ export default function MenuPage() {
   const items = data?.items ?? [];
   const limit = PLANS[activePlan(store)].items;
   const shown = filter === "all" ? items : items.filter((i) => (filter === "none" ? !i.category_id : i.category_id === filter));
+  const catName = new Map(categories.map((c) => [c.id, c.name]));
+  const have = new Set(items.map((it) => importKey(it.category_id ? catName.get(it.category_id) : "", it.name)));
+  const impNew = imp ? imp.rows.filter((r) => !have.has(importKey(r.category, r.name))).length : 0;
+  const impUpd = imp ? imp.rows.length - impNew : 0;
   const showProducts = store.business_type === "retail" || store.business_type === "grocery" || store.business_type === "pharmacy";
 
   const setSizes = (sizes: SizeRow[]) => draft && setDraft({ ...draft, sizes });
@@ -85,13 +89,13 @@ export default function MenuPage() {
 
   async function runImport() {
     if (!imp?.rows.length) return;
-    if (limit !== Infinity && items.length + imp.rows.length > limit) {
-      return toast.error(`Your ${PLANS[activePlan(store)].name} plan allows ${limit} items. This file has ${imp.rows.length} and you already have ${items.length}. Upgrade to import them all.`);
+    if (limit !== Infinity && items.length + impNew > limit) {
+      return toast.error(`Your ${PLANS[activePlan(store)].name} plan allows ${limit} items. This file adds ${impNew} new and you already have ${items.length}. Upgrade to import them all.`);
     }
     setImporting(0);
     try {
       const n = await importMenu(store.id, imp.rows, setImporting);
-      toast.success(`Added ${n} item${n === 1 ? "" : "s"}`);
+      toast.success([n.added && `Added ${n.added} item${n.added === 1 ? "" : "s"}`, n.updated && `updated ${n.updated}`].filter(Boolean).join(", ") || "Nothing to change");
       setImp(null);
     } catch (e) {
       toast.error(errMsg(e));
@@ -312,7 +316,7 @@ export default function MenuPage() {
         {imp && (
           <div className="space-y-4">
             <p className="text-sm text-ink/60">
-              <b>{imp.file}</b>: {imp.rows.length} item{imp.rows.length === 1 ? "" : "s"} ready to add
+              <b>{imp.file}</b>: {impNew > 0 && `${impNew} new item${impNew === 1 ? "" : "s"}`}{impNew > 0 && impUpd > 0 && " and "}{impUpd > 0 && `${impUpd} already on your menu (will be updated)`}
               {imp.rows.some((r) => r.variants?.length) && `, ${imp.rows.filter((r) => r.variants?.length).length} with sizes`}.
             </p>
             {imp.errors.length > 0 && (
@@ -341,9 +345,9 @@ export default function MenuPage() {
             <button type="button" onClick={downloadSample} className="inline-flex items-center gap-1 text-xs font-semibold text-zpurple hover:underline">
               <Download className="size-3" /> Sample file (shows the format)
             </button>
-            <p className="text-xs text-ink/45">New items are added to your menu; nothing existing is changed. Missing categories are created.</p>
+            <p className="text-xs text-ink/45">Items with the same name in the same category are updated (price, sizes, veg tag, description). Photos and sold-out status are kept. Missing categories are created.</p>
             <Button size="lg" className="w-full" disabled={!imp.rows.length} loading={importing !== null} onClick={runImport}>
-              {importing !== null ? `Adding… ${importing}/${imp.rows.length}` : `Add ${imp.rows.length} items`}
+              {importing !== null ? `Saving… ${importing}/${imp.rows.length}` : impUpd && !impNew ? `Update ${impUpd} items` : impUpd ? `Add ${impNew} & update ${impUpd}` : `Add ${impNew} items`}
             </Button>
           </div>
         )}

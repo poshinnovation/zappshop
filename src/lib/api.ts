@@ -340,13 +340,24 @@ export async function saveItem(row: Partial<Item> & { store_id: string }): Promi
 /** One row of a menu import: category, name, price, optional description / veg / sizes. */
 export type MenuImportRow = { category: string; name: string; price: number; description?: string; is_veg?: boolean | null; variants?: { name: string; price: number }[] };
 
-/** Add many items at once. Creates missing categories (matched by name). Returns how many items were added. */
-export async function importMenu(storeId: string, rows: MenuImportRow[], onProgress?: (done: number) => void): Promise<number> {
+/** Key used to match an import row to an existing item: same name in the same category. */
+export const importKey = (category: string | null | undefined, name: string) => `${(category ?? "").trim().toLowerCase()}::${name.trim().toLowerCase()}`;
+
+/**
+ * Add many items at once. Rows matching an existing item (same name in the same
+ * category) update it instead: price, sizes, veg tag and description (if given).
+ * Photos and Available / Sold out are kept. Missing categories are created.
+ */
+export async function importMenu(storeId: string, rows: MenuImportRow[], onProgress?: (done: number) => void): Promise<{ added: number; updated: number }> {
   const cats = await listCategories(storeId);
   const existing = await listItems(storeId);
   const byName = new Map(cats.map((c) => [c.name.trim().toLowerCase(), c]));
+  const catName = new Map(cats.map((c) => [c.id, c.name]));
+  const current = new Map(existing.map((it) => [importKey(it.category_id ? catName.get(it.category_id) : "", it.name), it]));
   let sort = existing.length;
   let done = 0;
+  let added = 0;
+  let updated = 0;
   for (const r of rows) {
     let categoryId: string | null = null;
     const cn = r.category?.trim();
@@ -358,13 +369,24 @@ export async function importMenu(storeId: string, rows: MenuImportRow[], onProgr
       }
       categoryId = c.id;
     }
-    await saveItem({
-      store_id: storeId, category_id: categoryId, name: r.name.trim(), price: r.price, description: r.description ?? "",
-      image_url: "", is_veg: r.is_veg ?? null, available: true, sort: sort++, variants: r.variants ?? [],
-    });
+    const match = current.get(importKey(cn, r.name));
+    if (match) {
+      await saveItem({
+        ...match, price: r.price, variants: r.variants ?? [],
+        ...(r.is_veg !== null && r.is_veg !== undefined ? { is_veg: r.is_veg } : {}),
+        ...(r.description?.trim() ? { description: r.description.trim() } : {}),
+      });
+      updated++;
+    } else {
+      await saveItem({
+        store_id: storeId, category_id: categoryId, name: r.name.trim(), price: r.price, description: r.description ?? "",
+        image_url: "", is_veg: r.is_veg ?? null, available: true, sort: sort++, variants: r.variants ?? [],
+      });
+      added++;
+    }
     onProgress?.(++done);
   }
-  return done;
+  return { added, updated };
 }
 export const deleteItem = (id: string) => remove("items", id);
 
