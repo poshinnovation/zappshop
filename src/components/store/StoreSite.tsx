@@ -219,7 +219,7 @@ export function StoreSite({
     const amount = from ? Math.min(...sizes.map((v) => v.price)) : (sizes[0]?.price ?? it.price);
     return (
       <span className="font-bold" style={{ color: priceColor }}>
-        {from && <span className="mr-0.5 text-[0.7em] font-medium opacity-75">from</span>}
+        {from && <span className="text-[0.7em] font-medium opacity-75">from </span>}
         {inr(amount)}
       </span>
     );
