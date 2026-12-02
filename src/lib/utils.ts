@@ -117,6 +117,19 @@ export function spotFor(type: string) {
   return { noun: "table", Noun: "Table", prefix: "T", example: "T7" };
 }
 
+/**
+ * Phone number in international form for WhatsApp / SMS links (digits only).
+ * Indian 10-digit numbers get 91 in front; "0" or "+91" prefixes are handled.
+ * Returns "" when it does not look like a phone number.
+ */
+export function intlPhone(raw: string | null | undefined): string {
+  let d = (raw ?? "").replace(/\D/g, "");
+  if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
+  if (d.length === 10) return "91" + d;
+  if (d.length >= 11 && d.length <= 15) return d;
+  return "";
+}
+
 /** UPI payment link (opens GPay/PhonePe/Paytm on phones; also used for pay QR codes). */
 export function upiLink(upiId: string, payee: string, amount: number, note: string) {
   return `upi://pay?pa=${encodeURIComponent(upiId.trim())}&pn=${encodeURIComponent(payee)}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(note)}`;

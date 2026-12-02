@@ -2,12 +2,14 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { ChefHat, CheckCheck, Clock, Flame, Wallet, X } from "lucide-react";
+import { useState } from "react";
 import { useStore } from "@/components/portal/StoreContext";
+import { Receipt } from "@/components/Receipt";
 import { TableBills, openBills } from "@/components/TableBills";
-import { Badge, Button, Card, EmptyState, errMsg, PageHeader, toast } from "@/components/ui";
-import { listOrders, setOrderStatus, settleOrders } from "@/lib/api";
+import { Badge, Button, Card, EmptyState, errMsg, Modal, PageHeader, toast } from "@/components/ui";
+import { listInvoices, listOrders, setOrderStatus, settleOrders } from "@/lib/api";
 import { useAsync, useLive } from "@/lib/hooks";
-import type { Order, OrderStatus, PaymentMode } from "@/lib/types";
+import type { Invoice, Order, OrderStatus, PaymentMode } from "@/lib/types";
 import { cn, inr, spotFor, timeAgo } from "@/lib/utils";
 
 const COLUMNS: { id: OrderStatus; title: string; icon: typeof Clock; next: OrderStatus; action: string; tone: string }[] = [
@@ -22,6 +24,7 @@ export default function OrdersPage() {
   useLive(store.id, reload);
   const orders = data ?? [];
   const noun = spotFor(store.business_type).Noun;
+  const [receipt, setReceipt] = useState<Invoice | null>(null);
   // The bell + toast for new orders lives in the top bar (OrderAlerts), so it rings on every page.
 
   async function move(o: Order, status: OrderStatus) {
@@ -39,6 +42,10 @@ export default function OrdersPage() {
       const r = await settleOrders(store.id, ids, mode);
       toast.success(`Paid by ${mode === "upi" ? "UPI" : "cash"} · Bill #${r.number} · ${inr(r.total)}`);
       setData(orders.map((o) => (ids.includes(o.id) ? { ...o, payment_status: "paid", payment_mode: mode } : o)));
+      // Show the bill so it can be sent on WhatsApp / SMS or printed.
+      listInvoices(store.id)
+        .then((list) => setReceipt(list.find((i) => i.number === r.number) ?? null))
+        .catch(() => {});
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
@@ -139,6 +146,9 @@ export default function OrdersPage() {
           </div>
         </div>
       )}
+      <Modal open={!!receipt} onClose={() => setReceipt(null)} title={receipt ? `Bill #${receipt.number} · paid ✓` : ""}>
+        {receipt && <Receipt store={store} invoice={receipt} />}
+      </Modal>
     </div>
   );
 }

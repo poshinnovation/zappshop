@@ -1,14 +1,21 @@
 "use client";
 
-import { MessageCircle, Printer } from "lucide-react";
+import { MessageCircle, MessageSquareText, Printer } from "lucide-react";
+import { useState } from "react";
 import { QrImage } from "@/components/QR";
-import { Button } from "@/components/ui";
+import { Button, Input } from "@/components/ui";
 import type { Invoice, Store } from "@/lib/types";
-import { inr } from "@/lib/utils";
+import { inr, intlPhone } from "@/lib/utils";
 
 function receiptText(store: Store, inv: Invoice) {
   const lines = inv.lines.map((l) => `${l.qty} x ${l.name} — ${inr(l.price * l.qty)}`).join("\n");
   return `*${store.name}*\nBill #${inv.number} · ${new Date(inv.created_at).toLocaleString("en-IN")}\n\n${lines}\n\nSubtotal: ${inr(inv.subtotal)}${inv.discount ? `\nDiscount: -${inr(inv.discount)}` : ""}\nTax (${store.tax_rate}%): ${inr(inv.tax)}\n*Total: ${inr(inv.total)}*\nPaid by ${inv.payment_mode.toUpperCase()}\n\nThank you! 💖`;
+}
+
+/** Plain-text version for SMS (no WhatsApp bold marks or emoji, kept short). */
+function smsText(store: Store, inv: Invoice) {
+  const items = inv.lines.map((l) => `${l.qty}x ${l.name} ${inr(l.price * l.qty)}`).join(", ");
+  return `${store.name} - Bill #${inv.number}\n${items}\nTotal: ${inr(inv.total)} (paid by ${inv.payment_mode.toUpperCase()})\nThank you!`;
 }
 
 function printReceipt(store: Store, inv: Invoice) {
@@ -37,7 +44,11 @@ function printReceipt(store: Store, inv: Invoice) {
 
 export function Receipt({ store, invoice }: { store: Store; invoice: Invoice }) {
   const upi = store.upi_id ? `upi://pay?pa=${encodeURIComponent(store.upi_id)}&pn=${encodeURIComponent(store.name)}&am=${invoice.total}&cu=INR&tn=${encodeURIComponent(`Bill ${invoice.number}`)}` : "";
-  const wa = `https://wa.me/${invoice.customer_phone.replace(/\D/g, "")}?text=${encodeURIComponent(receiptText(store, invoice))}`;
+  const [phone, setPhone] = useState(invoice.customer_phone ?? "");
+  const num = intlPhone(phone);
+  // No number: WhatsApp opens its contact picker; SMS opens a new message.
+  const wa = `https://wa.me/${num}?text=${encodeURIComponent(receiptText(store, invoice))}`;
+  const sms = `sms:${num ? "+" + num : ""}?&body=${encodeURIComponent(smsText(store, invoice))}`;
   return (
     <div>
       <div className="rounded-2xl bg-zpink-50/60 p-5 font-mono text-sm ring-1 ring-zpink-soft/50">
@@ -65,16 +76,27 @@ export function Receipt({ store, invoice }: { store: Store; invoice: Invoice }) 
           </div>
         </div>
       )}
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        <Button variant="dark" onClick={() => printReceipt(store, invoice)}>
-          <Printer className="size-4" /> Print
-        </Button>
-        <a href={wa} target="_blank" rel="noreferrer">
+      <div className="mt-4">
+        <label className="text-xs font-bold uppercase tracking-wide text-ink/50" htmlFor={`rcpt-${invoice.id}`}>Send to customer</label>
+        <Input id={`rcpt-${invoice.id}`} className="mt-1.5" type="tel" inputMode="tel" placeholder="Customer mobile, e.g. 98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} data-testid="receipt-phone" />
+        {phone && !num && <p className="mt-1 text-xs text-amber-600">Check the number: 10 digits for India.</p>}
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        <a href={wa} target="_blank" rel="noreferrer" data-testid="send-whatsapp">
           <Button variant="secondary" className="w-full bg-emerald-50 text-emerald-700 hover:bg-emerald-100">
             <MessageCircle className="size-4" /> WhatsApp
           </Button>
         </a>
+        <a href={sms} data-testid="send-sms">
+          <Button variant="secondary" className="w-full bg-sky-50 text-sky-700 hover:bg-sky-100">
+            <MessageSquareText className="size-4" /> SMS
+          </Button>
+        </a>
+        <Button variant="dark" onClick={() => printReceipt(store, invoice)}>
+          <Printer className="size-4" /> Print
+        </Button>
       </div>
+      <p className="mt-2 text-center text-[11px] text-ink/45">Opens WhatsApp or Messages on this device with the bill filled in. Just tap Send.</p>
     </div>
   );
 }
