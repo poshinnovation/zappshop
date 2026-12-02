@@ -126,6 +126,7 @@ export default function DesignPage() {
               <Toggle checked={design.showImages} onChange={(v) => set("showImages", v)} label="Show photos" />
               <Toggle checked={design.showPrices} onChange={(v) => set("showPrices", v)} label="Show prices" />
               <Toggle checked={design.showVeg !== false} onChange={(v) => set("showVeg", v)} label="Veg / non-veg dot" />
+              <Toggle checked={design.showDesc !== false} onChange={(v) => set("showDesc", v)} label="Show descriptions" />
             </div>
           </Card>
 

@@ -64,6 +64,8 @@ export function MenuItemCard({
   root,
   showImages,
   showVeg = true,
+  showDesc = true,
+  onOpen,
 }: {
   it: Item;
   photo: string | null;
@@ -78,6 +80,9 @@ export function MenuItemCard({
   root?: RefObject<HTMLDivElement | null>;
   showImages: boolean;
   showVeg?: boolean;
+  showDesc?: boolean;
+  /** Tap on the card (not its buttons): show the dish details. */
+  onOpen?: () => void;
 }) {
   const { menuStyle, imageShape, cardEffect, entrance, corners, size, columns } = look;
   // Narrow cards (small size in 2+ columns, or 3 columns): hide descriptions, stack price & button.
@@ -133,7 +138,7 @@ export function MenuItemCard({
     );
 
   const name = <p className={cn("font-bold leading-tight", fontClass, sm || narrow ? "text-[13px]" : lg ? "text-lg" : "", narrow && "line-clamp-2")}>{showVeg && vegDot(it)}{it.name}</p>;
-  const desc = it.description && !narrow ? <p className={cn("mt-0.5 text-xs", sm ? "line-clamp-1" : "line-clamp-2")} style={{ color: t.muted }}>{it.description}</p> : null;
+  const desc = it.description && showDesc && !narrow ? <p className={cn("mt-0.5 text-xs", sm ? "line-clamp-1" : "line-clamp-2")} style={{ color: t.muted }}>{it.description}</p> : null;
   // Price + button: side by side, or stacked when the card is narrow.
   const foot = (cls = "") =>
     narrow ? (
@@ -150,8 +155,10 @@ export function MenuItemCard({
     body = (
       <div className="flex min-h-11 items-center gap-2.5 px-2.5 py-1.5">
         {showImages && img(cn("size-8 shrink-0", imageShape === "circle" ? "rounded-full" : imageShape === "square" ? "rounded-none" : "rounded-lg"))}
-        <p className={cn("line-clamp-2 min-w-0 flex-1 text-[13px] font-semibold leading-snug", fontClass)}>{it.name}</p>
-        <span className="shrink-0 whitespace-nowrap text-xs">{price}</span>
+        <div className="min-w-0 flex-1">
+          <p className={cn("text-[13px] font-semibold leading-snug", fontClass)}>{it.name}</p>
+          <div className="text-xs leading-tight">{price}</div>
+        </div>
         <div className="shrink-0">{action}</div>
       </div>
     );
@@ -248,9 +255,13 @@ export function MenuItemCard({
           onPointerMove={move}
           onPointerLeave={leave}
           onPointerUp={leave}
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest("button, a")) return;
+            onOpen?.();
+          }}
           whileHover={cardEffect === "lift" || float ? { y: -5, boxShadow: `0 0 0 1px ${t.border}, 0 22px 40px -18px ${primary}88` } : undefined}
           whileTap={cardEffect === "none" ? undefined : { scale: 0.98 }}
-          className={cn("relative h-full", RADIUS[corners], !it.available && "opacity-50", menuStyle !== "compact" && plate ? "overflow-visible" : "overflow-hidden")}
+          className={cn("relative h-full", onOpen && "cursor-pointer", RADIUS[corners], !it.available && "opacity-50", menuStyle !== "compact" && plate ? "overflow-visible" : "overflow-hidden")}
           style={{ ...cardStyle, rotateX: tilt ? rx : 0, rotateY: tilt ? ry : 0, transformStyle: "preserve-3d", transformPerspective: 900 }}
           data-testid="menu-card"
         >

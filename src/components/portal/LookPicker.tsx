@@ -117,6 +117,20 @@ export function LookPicker({ design, onChange }: { design: StoreDesign; onChange
         </p>
       </div>
 
+      {look.catNav === "slides" && (
+        <div>
+          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink/50">Dishes per page</p>
+          <div className="flex gap-2">
+            {([10, 12, 15] as const).map((n) => (
+              <button key={n} type="button" onClick={() => onChange({ perPage: n })} data-testid={`perpage-${n}`} className={cn("rounded-xl border px-4 py-2 text-sm font-semibold transition", (design.perPage ?? 12) === n ? "border-zpurple bg-zpink-50 text-zpurple" : "border-ink/10 text-ink/60 hover:border-zpurple/40")}>
+                {n}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-[11px] text-ink/45">Every page has the same number of dishes and the same size. Tip: Strips or Small cards fit 12–15 easily.</p>
+        </div>
+      )}
+
       {look.catNav !== "accordion" && (
         <div>
           <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink/50">Category list</p>

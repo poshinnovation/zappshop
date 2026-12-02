@@ -61,6 +61,10 @@ export type StoreDesign = {
   catNav?: CatNav;
   /** How the category list is shown: sideways chips, a dropdown list, or all names in a grid. */
   catPicker?: "chips" | "dropdown" | "grid";
+  /** Show dish descriptions on the menu cards (default on). Customers can still tap a dish to read it. */
+  showDesc?: boolean;
+  /** Category slides: dishes per page (all pages the same size). */
+  perPage?: 10 | 12 | 15;
   /** Show the green/red veg dot next to dish names (default on). */
   showVeg?: boolean;
   logoShape?: "rounded" | "circle" | "square";
