@@ -56,6 +56,23 @@ export type StoreDesign = {
   logoShape?: "rounded" | "circle" | "square";
   logoSize?: "md" | "lg" | "xl";
   heroAlign?: "left" | "center";
+  /** QR card design (QR codes page). */
+  qr?: Partial<QrDesign>;
+};
+
+export type QrDesign = {
+  template: "classic" | "bold" | "minimal" | "dark";
+  dots: "square" | "rounded" | "dots";
+  eyes: "square" | "rounded" | "circle";
+  /** brand = gradient in the store colours; custom = fg on bg */
+  colorMode: "brand" | "custom";
+  fg: string;
+  bg: string;
+  logoCenter: boolean;
+  showHeader: boolean;
+  showLabel: boolean;
+  headline: string;
+  footer: string;
 };
 
 export type MenuStyle = "classic" | "grid" | "showcase" | "compact";
