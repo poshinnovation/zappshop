@@ -74,6 +74,17 @@ export const PLANS: Record<
   },
 };
 
+/** The plan a store can use right now: a paid plan past its end date counts as Free. */
+export function activePlan(store: { plan: PlanId; plan_expires_at: string | null }): PlanId {
+  if (store.plan === "free" || !store.plan_expires_at) return store.plan;
+  return new Date(store.plan_expires_at).getTime() > Date.now() ? store.plan : "free";
+}
+
+/** Whole days from now until a date (negative once it has passed). */
+export function daysLeft(iso: string | null) {
+  return iso ? Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000) : 0;
+}
+
 /** What a QR "spot" is called for each business: table, room, chair or counter. */
 export function spotFor(type: string) {
   if (type === "hotel") return { noun: "room", Noun: "Room", prefix: "R", example: "101" };

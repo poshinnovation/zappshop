@@ -10,7 +10,7 @@ import { Badge, Button, Card, EmptyState, errMsg, Field, Input, Modal, PageHeade
 import { deleteCategory, deleteItem, listCategories, listItems, saveCategory, saveItem } from "@/lib/api";
 import { useAsync } from "@/lib/hooks";
 import type { Category, Item } from "@/lib/types";
-import { cn, inr, PLANS } from "@/lib/utils";
+import { activePlan, cn, inr, PLANS } from "@/lib/utils";
 
 type Draft = Partial<Item> & { priceText?: string };
 
@@ -28,7 +28,7 @@ export default function MenuPage() {
   if (loading && !data) return <Spinner />;
   const categories = data?.categories ?? [];
   const items = data?.items ?? [];
-  const limit = PLANS[store.plan].items;
+  const limit = PLANS[activePlan(store)].items;
   const shown = filter === "all" ? items : items.filter((i) => (filter === "none" ? !i.category_id : i.category_id === filter));
   const showProducts = store.business_type === "retail" || store.business_type === "grocery" || store.business_type === "pharmacy";
 
@@ -36,7 +36,7 @@ export default function MenuPage() {
     if (!draft) return;
     const price = Number(draft.priceText ?? draft.price);
     if (!draft.name?.trim() || !(price >= 0)) return toast.error("Name and price are required");
-    if (!draft.id && items.length >= limit) return toast.error(`Your ${PLANS[store.plan].name} plan allows ${limit} items. Upgrade to add more.`);
+    if (!draft.id && items.length >= limit) return toast.error(`Your ${PLANS[activePlan(store)].name} plan allows ${limit} items. Upgrade to add more.`);
     setSaving(true);
     try {
       const { priceText: _ignored, ...rest } = draft;
@@ -67,7 +67,7 @@ export default function MenuPage() {
     <div>
       <PageHeader
         title={showProducts ? "Products" : "Menu"}
-        subtitle={`${items.length} of ${limit === Infinity ? "unlimited" : limit} items used on the ${PLANS[store.plan].name} plan`}
+        subtitle={`${items.length} of ${limit === Infinity ? "unlimited" : limit} items used on the ${PLANS[activePlan(store)].name} plan`}
         actions={
           <>
             <Button variant="outline" onClick={() => setCatDraft({ name: "" })}><Plus className="size-4" /> Category</Button>

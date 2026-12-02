@@ -9,21 +9,21 @@ import { QrImage, storeUrl } from "@/components/QR";
 import { Button, Card, EmptyState, errMsg, Input, PageHeader, toast } from "@/components/ui";
 import { deleteTable, listTables, saveTable } from "@/lib/api";
 import { useAsync } from "@/lib/hooks";
-import { PLANS, spotFor } from "@/lib/utils";
+import { activePlan, PLANS, spotFor } from "@/lib/utils";
 
 export default function QrPage() {
   const { store } = useStore();
   const { data, reload } = useAsync(() => listTables(store.id), [store.id]);
   const [label, setLabel] = useState("");
   const tables = data ?? [];
-  const limit = PLANS[store.plan].tables;
+  const limit = PLANS[activePlan(store)].tables;
   const spot = spotFor(store.business_type);
   const noun = spot.noun;
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
     const l = label.trim() || `${spot.prefix}${tables.length + 1}`;
-    if (tables.length >= limit) return toast.error(`Your ${PLANS[store.plan].name} plan allows ${limit} QR codes. Upgrade for more.`);
+    if (tables.length >= limit) return toast.error(`Your ${PLANS[activePlan(store)].name} plan allows ${limit} QR codes. Upgrade for more.`);
     if (tables.some((t) => t.label.toLowerCase() === l.toLowerCase())) return toast.error("That label already exists");
     try {
       await saveTable({ store_id: store.id, label: l });

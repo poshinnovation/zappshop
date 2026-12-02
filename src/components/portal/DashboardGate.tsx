@@ -10,7 +10,7 @@ import { StoreContext } from "@/components/portal/StoreContext";
 import { Badge, Button, Card, errMsg, Field, Input, Logo, Spinner, toast } from "@/components/ui";
 import { createStore, getImpersonation, getMyStore, getSession, setImpersonation } from "@/lib/api";
 import type { BusinessType, Profile, Store } from "@/lib/types";
-import { BUSINESS_TYPES, cn, PLANS } from "@/lib/utils";
+import { activePlan, BUSINESS_TYPES, cn, PLANS } from "@/lib/utils";
 
 const NAV: NavItem[] = [
   { href: "/dashboard", label: "Overview", icon: Home, exact: true },
@@ -92,7 +92,7 @@ export function DashboardGate({ children }: { children: ReactNode }) {
   if (store === null) return <Onboarding onDone={load} />;
 
   const impersonating = me.role === "super_admin";
-  const plan = PLANS[store.plan];
+  const plan = PLANS[activePlan(store)];
 
   return (
     <StoreContext.Provider value={{ me, store, refreshStore }}>
@@ -120,7 +120,7 @@ export function DashboardGate({ children }: { children: ReactNode }) {
           <>
             <OrderAlerts store={store} />
             {store.status === "suspended" && <Badge tone="red">Suspended</Badge>}
-            <Badge tone={store.plan === "free" ? "gray" : "purple"}>{plan.name} plan</Badge>
+            <Badge tone={plan.price === 0 ? "gray" : "purple"}>{plan.name} plan</Badge>
             <Link href={`/s/${store.slug}`} target="_blank">
               <Button variant="outline" size="sm">
                 <ExternalLink className="size-3.5" /> View site

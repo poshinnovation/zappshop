@@ -6,11 +6,31 @@ import { useStore } from "@/components/portal/StoreContext";
 import { Badge, Button, Card, errMsg, Field, Input, PageHeader, Select, toast } from "@/components/ui";
 import { updateStore, uploadImage } from "@/lib/api";
 import type { BusinessType, PlanId } from "@/lib/types";
+import { buyPlan } from "@/lib/billing";
 import { OFFER, offerPrice, useOffer } from "@/lib/offer";
-import { BUSINESS_TYPES, cn, PLANS } from "@/lib/utils";
+import { activePlan, BUSINESS_TYPES, cn, daysLeft, PLANS } from "@/lib/utils";
 
 export default function SettingsPage() {
-  const { store, refreshStore } = useStore();
+  const { me, store, refreshStore } = useStore();
+  const [buying, setBuying] = useState<PlanId | null>(null);
+  const current = activePlan(store);
+  const expired = store.plan !== "free" && current === "free";
+  const left = daysLeft(store.plan_expires_at);
+
+  async function pay(plan: PlanId) {
+    setBuying(plan);
+    try {
+      const r = await buyPlan(store, plan, me.full_name);
+      if (r) {
+        await refreshStore();
+        toast.success(`${PLANS[r.plan].name} plan active until ${new Date(r.expires_at).toLocaleDateString("en-IN", { dateStyle: "medium" })}`);
+      }
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setBuying(null);
+    }
+  }
   const offer = useOffer();
   const [f, setF] = useState({ name: store.name, slug: store.slug, phone: store.phone, address: store.address, tax_rate: String(store.tax_rate), upi_id: store.upi_id, business_type: store.business_type });
   const [saving, setSaving] = useState(false);
@@ -94,12 +114,24 @@ export default function SettingsPage() {
         <Card className="h-fit">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-bold">Subscription</h2>
-            <Badge tone="purple"><Crown className="size-3" /> {PLANS[store.plan].name}</Badge>
+            <Badge tone={current === "free" ? "gray" : "purple"}><Crown className="size-3" /> {PLANS[current].name}</Badge>
           </div>
-          {store.plan_expires_at && <p className="mt-1 text-sm text-ink/50">Renews on {new Date(store.plan_expires_at).toLocaleDateString("en-IN", { dateStyle: "medium" })}</p>}
+          {expired ? (
+            <p className="mt-2 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-800" data-testid="plan-expired">
+              Your {PLANS[store.plan].name} plan ended on {new Date(store.plan_expires_at!).toLocaleDateString("en-IN", { dateStyle: "medium" })}. Renew to get its features back.
+            </p>
+          ) : (
+            store.plan_expires_at &&
+            current !== "free" && (
+              <p className={cn("mt-1 text-sm", left <= 5 ? "font-semibold text-amber-700" : "text-ink/50")} data-testid="plan-until">
+                Active until {new Date(store.plan_expires_at).toLocaleDateString("en-IN", { dateStyle: "medium" })}
+                {left <= 5 && ` · ${left} day${left === 1 ? "" : "s"} left`}
+              </p>
+            )
+          )}
           <div className="mt-4 space-y-3">
             {(Object.keys(PLANS) as PlanId[]).map((id) => (
-              <div key={id} className={cn("rounded-2xl border p-4", store.plan === id ? "border-zpurple bg-zpink-50/60" : "border-ink/10")}>
+              <div key={id} data-testid={`plan-${id}`} className={cn("rounded-2xl border p-4", current === id ? "border-zpurple bg-zpink-50/60" : "border-ink/10")}>
                 <div className="flex items-center justify-between">
                   <p className="font-bold">{PLANS[id].name}</p>
                   {offer.active && PLANS[id].price > 0 ? (
@@ -118,10 +150,25 @@ export default function SettingsPage() {
                     <li key={x} className="flex items-center gap-1.5 text-xs text-ink/60"><Check className="size-3 text-zpink" /> {x}</li>
                   ))}
                 </ul>
+                {id !== "free" && (
+                  <Button
+                    size="sm"
+                    variant={current === id ? "outline" : "primary"}
+                    className="mt-3 w-full"
+                    loading={buying === id}
+                    disabled={buying !== null && buying !== id}
+                    onClick={() => pay(id)}
+                  >
+                    {current === id ? "Renew for 30 more days" : current === "free" ? `Upgrade to ${PLANS[id].name}` : `Switch to ${PLANS[id].name}`}
+                  </Button>
+                )}
               </div>
             ))}
           </div>
-          <p className="mt-4 rounded-xl bg-mist p-3 text-xs text-ink/55">Online payment for upgrades (Razorpay) is the next step. For now, plans are changed by the ZappShop admin.</p>
+          <p className="mt-4 rounded-xl bg-mist p-3 text-xs text-ink/55">
+            Pay securely by UPI, card or net banking (Razorpay). Each payment gives 30 days. Renewing the same plan adds 30 days to your current end date; switching plans starts a fresh 30 days.
+            No auto-charge: you choose when to renew, and this card warns you 5 days before your plan ends. See our <a className="underline" href="/refund-policy">refund policy</a>.
+          </p>
         </Card>
       </div>
     </div>

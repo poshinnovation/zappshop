@@ -2,23 +2,10 @@
 
 import { useEffect, useState } from "react";
 
-/**
- * Launch offer. Change these three values to run a new offer —
- * the banner, badges and prices update everywhere, and switch off
- * automatically when `endsAt` passes (same deadline for every visitor).
- */
-export const OFFER = {
-  percent: 20,
-  label: "Launch week offer",
-  endsAt: "2026-12-08T23:59:59+05:30", // 8 Dec 2026, 11:59 PM IST
-};
+import { OFFER_END as END } from "./offer-config";
 
-const END = new Date(OFFER.endsAt).getTime();
-
-/** Price after the offer discount, rounded to the nearest rupee. */
-export function offerPrice(price: number) {
-  return Math.round(price * (1 - OFFER.percent / 100));
-}
+// The offer itself is set in offer-config.ts.
+export { OFFER, offerPrice, chargeFor } from "./offer-config";
 
 export type Countdown = { d: number; h: number; m: number; s: number };
 
