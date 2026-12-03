@@ -103,6 +103,7 @@ export function DashboardGate({ children }: { children: ReactNode }) {
         nav={NAV}
         me={me}
         badge={store.name}
+        tabs={["/dashboard", "/dashboard/orders", "/dashboard/billing", "/dashboard/menu"]}
         banner={
           impersonating && (
             <div className="no-print flex items-center justify-center gap-3 bg-brand px-4 py-2 text-sm font-semibold text-white">
@@ -123,10 +124,10 @@ export function DashboardGate({ children }: { children: ReactNode }) {
           <>
             <OrderAlerts store={store} />
             {store.status === "suspended" && <Badge tone="red">Suspended</Badge>}
-            <Badge tone={plan.price === 0 ? "gray" : "purple"}>{plan.name} plan</Badge>
-            <Link href={`/s/${store.slug}`} target="_blank">
+            <span className="hidden sm:inline-flex"><Badge tone={plan.price === 0 ? "gray" : "purple"}>{plan.name} plan</Badge></span>
+            <Link href={`/s/${store.slug}`} target="_blank" aria-label="View site">
               <Button variant="outline" size="sm">
-                <ExternalLink className="size-3.5" /> View site
+                <ExternalLink className="size-3.5" /> <span className="hidden sm:inline">View site</span>
               </Button>
             </Link>
           </>

@@ -1,8 +1,8 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BellOff, ChefHat, CheckCheck, Flame, Loader2, LogOut, Wallet, X } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { Bell, BellOff, ChefHat, CheckCheck, Download, Flame, Loader2, LogOut, Wallet, X } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { TableBills, openBills } from "@/components/TableBills";
 import { Logo, Spinner } from "@/components/ui";
@@ -83,6 +83,15 @@ function Login({ onIn }: { onIn: (k: KitchenSession) => void }) {
   );
 }
 
+/** Phone/computer pop-up alert while the kitchen screen is in the background. */
+function notify(title: string, body: string, tag: string) {
+  if (typeof window === "undefined" || !("Notification" in window) || Notification.permission !== "granted" || !document.hidden) return;
+  navigator.serviceWorker?.getRegistration("/kitchen").then((reg) => {
+    if (reg) reg.showNotification(title, { body, tag, icon: "/apple-icon", badge: "/icon" });
+    else new Notification(title, { body, tag, icon: "/apple-icon" });
+  }).catch(() => {});
+}
+
 function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => void }) {
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [ready, setReady] = useState(false);
@@ -96,6 +105,15 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
   const ordersRef = useRef<Order[]>([]);
   const noun = spotFor(k.business_type).Noun;
   const [shop, setShop] = useState<Store | null>(null);
+  // Phone: which list is showing (New / Cooking / Ready / Bills)
+  const [tab, setTab] = useState<string>("new");
+  // "Close the kitchen?" question: leave (Back / close) or log out
+  const [askClose, setAskClose] = useState<null | "leave" | "logout">(null);
+  const leaving = useRef(false);
+  const router = useRouter();
+  // Install as an app (Android/Chrome gives us a prompt; iPhone uses Share → Add to Home Screen)
+  const [installEvt, setInstallEvt] = useState<{ prompt: () => Promise<void> } | null>(null);
+  const [standalone, setStandalone] = useState(false);
 
   useEffect(() => {
     getPublicStore(k.slug).then((p) => setShop(p?.store ?? null)).catch(() => {});
@@ -110,19 +128,26 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
         const added = list.filter((o) => o.status === "new" && !seen.current!.has(o.id));
         list.forEach((o) => seen.current!.add(o.id));
         if (added.length && !mutedRef.current) playSound("order");
+        if (added.length) {
+          setTab("new");
+          const o = added[0];
+          notify(`New order #${o.number} · ${o.table_label ? `${noun} ${o.table_label}` : "Counter"}`, o.lines.map((l) => `${l.qty}× ${l.name}`).join(", "), `order-${o.id}`);
+        }
       }
       const asks = list.filter((o) => o.bill_requested_at && o.payment_status !== "paid");
       if (asked.current === null) asked.current = new Set(asks.map((o) => o.id));
       else if (asks.some((o) => !asked.current!.has(o.id))) {
-        asks.forEach((o) => asked.current!.add(o.id));
+        const o = asks.find((x) => !asked.current!.has(x.id))!;
+        asks.forEach((x) => asked.current!.add(x.id));
         if (!mutedRef.current) playSound("ready");
+        notify(`${o.table_label ? `${noun} ${o.table_label}` : `Order #${o.number}`} asked for the bill`, "Open Bills to collect payment.", `bill-${o.id}`);
       }
       setOrders(list);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "";
       if (/code|log in/i.test(msg)) onOut(msg);
     }
-  }, [k, onOut]);
+  }, [k, onOut, noun]);
 
   async function settle(ids: string[], mode: PaymentMode) {
     try {
@@ -151,6 +176,47 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
       unsub();
     };
   }, [k, load]);
+
+  // Keep the kitchen open: ask before Back / closing the tab, and set up "Install app".
+  useEffect(() => {
+    // Closing the tab or browser: the browser shows its own "Leave site?" question.
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (leaving.current) return;
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onUnload);
+    // Back button (phones): stay on the screen and ask first.
+    history.pushState({ kitchen: true }, "");
+    const onBack = () => {
+      if (leaving.current) return;
+      history.pushState({ kitchen: true }, "");
+      setAskClose("leave");
+    };
+    window.addEventListener("popstate", onBack);
+    // Install as an app
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallEvt(e as unknown as { prompt: () => Promise<void> });
+    };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    // Running as the installed app?
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setStandalone(window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone === true);
+    navigator.serviceWorker?.register("/kitchen-sw.js", { scope: "/kitchen" }).catch(() => {});
+    return () => {
+      window.removeEventListener("beforeunload", onUnload);
+      window.removeEventListener("popstate", onBack);
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+    };
+  }, []);
+
+  function closeKitchen(mode: "leave" | "logout") {
+    leaving.current = true;
+    setAskClose(null);
+    if (mode === "logout") onOut();
+    else router.push("/");
+  }
 
   // Sound state + keep the screen awake
   useEffect(() => {
@@ -205,25 +271,32 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
   return (
     <main className="min-h-screen bg-night text-white">
       {!ready && !started && (
-        <button onClick={() => { setStarted(true); unlockSound().then(() => playSound("order")); }} className="fixed inset-0 z-50 grid place-items-center bg-night/95 p-6 text-center backdrop-blur">
+        <button
+          onClick={() => {
+            setStarted(true);
+            unlockSound().then(() => playSound("order"));
+            if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+          }}
+          className="fixed inset-0 z-50 grid place-items-center bg-night/95 p-6 text-center backdrop-blur"
+        >
           <span>
             <motion.span animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.6 }} className="neon-box mx-auto grid size-24 place-items-center rounded-full bg-brand">
               <Bell className="size-11" />
             </motion.span>
             <span className="mt-6 block font-display text-3xl font-bold">Tap to start the kitchen screen</span>
-            <span className="mt-2 block text-white/60">This turns on the order bell. Keep this screen open.</span>
+            <span className="mt-2 block text-white/60">This turns on the order bell and pop-up alerts. Keep this screen open.</span>
           </span>
         </button>
       )}
 
-      <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-white/10 bg-night/85 px-4 py-3 backdrop-blur sm:px-6">
+      <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-white/10 bg-night/85 px-4 py-3 backdrop-blur sm:px-6" style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}>
         <div className="flex min-w-0 items-center gap-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand"><ChefHat className="size-5" /></span>
           <div className="min-w-0">
-            <p className="truncate font-display text-lg font-bold">{k.name}</p>
+            <p className="truncate font-display text-base font-bold sm:text-lg">{k.name}</p>
             <p className="flex items-center gap-1.5 text-xs text-white/55">
               <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex size-2 rounded-full bg-emerald-500" /></span>
-              Kitchen screen · live · {servedToday} served today
+              Live · {servedToday} served today
             </p>
           </div>
         </div>
@@ -231,7 +304,12 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
           <button onClick={toggleSound} className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold ring-1", !ready ? "animate-pulse bg-amber-400/15 text-amber-200 ring-amber-300/40" : muted ? "bg-white/5 text-white/50 ring-white/10" : "bg-emerald-500/15 text-emerald-300 ring-emerald-400/30")}>
             {muted || !ready ? <BellOff className="size-4" /> : <Bell className="size-4" />} {!ready ? "Tap for sound" : muted ? "Sound off" : "Sound on"}
           </button>
-          <button onClick={() => onOut()} title="Log out" className="rounded-full p-2 text-white/60 ring-1 ring-white/10 hover:bg-white/10"><LogOut className="size-4" /></button>
+          {!standalone && installEvt && (
+            <button onClick={() => installEvt.prompt().then(() => setInstallEvt(null))} className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-2 text-xs font-bold" data-testid="install-app">
+              <Download className="size-4" /> <span className="hidden sm:inline">Install app</span>
+            </button>
+          )}
+          <button onClick={() => setAskClose("logout")} title="Log out" className="rounded-full p-2 text-white/60 ring-1 ring-white/10 hover:bg-white/10" data-testid="kitchen-logout"><LogOut className="size-4" /></button>
         </div>
       </header>
 
@@ -240,11 +318,11 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
       {orders === null ? (
         <Spinner className="min-h-[60vh]" />
       ) : (
-        <div className="grid gap-4 p-4 sm:p-6 lg:grid-cols-2 2xl:grid-cols-4">
+        <div className="grid gap-4 p-3 pb-28 sm:p-6 lg:grid-cols-2 lg:pb-6 2xl:grid-cols-4">
           {COLS.map((col) => {
             const list = orders.filter((o) => o.status === col.id).sort((a, b) => a.created_at.localeCompare(b.created_at));
             return (
-              <section key={col.id} className="rounded-3xl bg-white/[0.04] p-3 ring-1 ring-white/10">
+              <section key={col.id} className={cn("rounded-3xl bg-white/[0.04] p-3 ring-1 ring-white/10", tab !== col.id && "hidden lg:block")}>
                 <div className="mb-3 flex items-center justify-between px-2 pt-1">
                   <h2 className="flex items-center gap-2 font-display text-lg font-bold">
                     <span className={cn("grid size-8 place-items-center rounded-xl bg-gradient-to-br", col.tone)}><col.icon className="size-4" /></span>
@@ -295,7 +373,7 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
               </section>
             );
           })}
-          <section className="rounded-3xl bg-white/[0.04] p-3 ring-1 ring-white/10">
+          <section className={cn("rounded-3xl bg-white/[0.04] p-3 ring-1 ring-white/10", tab !== "bills" && "hidden lg:block")}>
             <div className="mb-3 flex items-center justify-between px-2 pt-1">
               <h2 className="flex items-center gap-2 font-display text-lg font-bold">
                 <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-zpurple to-zpurple-deep"><Wallet className="size-4" /></span>
@@ -307,6 +385,55 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
           </section>
         </div>
       )}
+
+      {/* Phone: app-style bottom tabs */}
+      {orders !== null && (
+        <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-night/95 backdrop-blur-lg lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }} data-testid="kitchen-tabs">
+          <div className="grid grid-cols-4">
+            {[
+              ...COLS.map((c) => ({ id: c.id as string, label: c.id === "ready" ? "Ready" : c.title, icon: c.icon, n: orders.filter((o) => o.status === c.id).length })),
+              { id: "bills", label: "Bills", icon: Wallet, n: openBills(orders, noun).length },
+            ].map((x) => {
+              const on = tab === x.id;
+              const hot = x.id === "new" && x.n > 0;
+              const asks = x.id === "bills" && orders.some((o) => o.bill_requested_at && o.payment_status !== "paid");
+              return (
+                <button key={x.id} onClick={() => setTab(x.id)} className={cn("relative flex flex-col items-center gap-0.5 py-2 text-[11px] font-bold", on ? "text-white" : "text-white/45")} data-testid={`ktab-${x.id}`}>
+                  {on && <motion.span layoutId="ktab" className="absolute inset-x-4 top-0 h-[3px] rounded-b-full bg-gradient-to-r from-zpink to-zpurple" />}
+                  <motion.span
+                    animate={hot || asks ? { scale: [1, 1.15, 1] } : { scale: 1 }}
+                    transition={{ repeat: hot || asks ? Infinity : 0, duration: 1.2 }}
+                    className={cn("relative grid size-9 place-items-center rounded-xl", on ? "bg-white/10" : "")}
+                  >
+                    <x.icon className="size-5" />
+                    {x.n > 0 && (
+                      <span className={cn("absolute -right-1.5 -top-1 grid min-w-[18px] place-items-center rounded-full px-1 text-[10px] font-bold leading-[18px]", hot || asks ? "bg-zpink text-white" : "bg-white/20")}>{x.n}</span>
+                    )}
+                  </motion.span>
+                  {x.label}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
+      {/* "Close the kitchen?" */}
+      <AnimatePresence>
+        {askClose && (
+          <motion.div className="fixed inset-0 z-[60] grid place-items-end bg-black/60 p-4 backdrop-blur-sm sm:place-items-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <motion.div initial={{ y: 40, scale: 0.97 }} animate={{ y: 0, scale: 1 }} exit={{ y: 40 }} className="w-full max-w-sm rounded-3xl bg-night-2 p-6 text-center ring-1 ring-white/10" data-testid="close-kitchen">
+              <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-amber-400/15 text-amber-300"><BellOff className="size-7" /></span>
+              <p className="mt-4 font-display text-xl font-bold">{askClose === "logout" ? "Log out of the kitchen?" : "Close the kitchen screen?"}</p>
+              <p className="mt-1.5 text-sm text-white/60">You won’t hear new orders or bill requests on this device until it’s opened again.</p>
+              <button onClick={() => setAskClose(null)} className="mt-5 w-full rounded-2xl bg-gradient-to-r from-zpink to-zpurple py-3 font-bold" data-testid="stay-open">Keep it open</button>
+              <button onClick={() => closeKitchen(askClose)} className="mt-2 w-full rounded-2xl py-3 text-sm font-semibold text-white/60 ring-1 ring-white/10" data-testid="confirm-close">
+                {askClose === "logout" ? "Log out" : "Close kitchen"}
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </main>
   );
 }

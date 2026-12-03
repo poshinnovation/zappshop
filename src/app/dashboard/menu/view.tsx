@@ -178,7 +178,7 @@ export default function MenuPage() {
                   {c.name} <span className="text-xs font-medium text-ink/35">{c.count}</span>
                 </button>
                 {cat && (
-                  <span className="hidden items-center gap-0.5 group-hover:flex">
+                  <span className="flex items-center gap-0.5 sm:hidden sm:group-hover:flex">
                     <button className="rounded p-1 hover:bg-white" onClick={() => moveCat(cat, -1)} aria-label="Move up"><ArrowUp className="size-3.5" /></button>
                     <button className="rounded p-1 hover:bg-white" onClick={() => moveCat(cat, 1)} aria-label="Move down"><ArrowDown className="size-3.5" /></button>
                     <button className="rounded p-1 hover:bg-white" onClick={() => setCatDraft(cat)} aria-label="Rename"><Pencil className="size-3.5" /></button>
@@ -236,7 +236,7 @@ export default function MenuPage() {
                         )}
                         <div className="mt-2 flex items-center justify-between">
                           {it.available ? <Badge tone="green">Available</Badge> : <Badge tone="gray">Sold out</Badge>}
-                          <span className="flex gap-1 opacity-0 transition group-hover:opacity-100">
+                          <span className="flex gap-1 transition sm:opacity-0 sm:group-hover:opacity-100">
                             <button className="rounded-lg p-1.5 hover:bg-mist" onClick={() => setDraft(toDraft(it))} aria-label="Edit"><Pencil className="size-4" /></button>
                             <button
                               className="rounded-lg p-1.5 text-red-500 hover:bg-red-50"

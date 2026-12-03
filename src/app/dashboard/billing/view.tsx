@@ -118,7 +118,8 @@ export default function BillingPage() {
           </Card>
         </div>
 
-        <Card className="h-fit xl:sticky xl:top-24">
+        <Card className="h-fit scroll-mt-20 xl:sticky xl:top-24">
+          <span id="bill-panel" />
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-bold">Current bill</h2>
             {lines.length > 0 && (
@@ -173,6 +174,20 @@ export default function BillingPage() {
           </Button>
         </Card>
       </div>
+
+      {/* Phone: the bill is below the products, so keep a bar handy at the bottom */}
+      {lines.length > 0 && (
+        <div className="fixed inset-x-3 z-20 xl:hidden" style={{ bottom: "calc(4.5rem + env(safe-area-inset-bottom))" }}>
+          <button
+            onClick={() => document.getElementById("bill-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+            className="flex w-full items-center justify-between rounded-2xl bg-ink px-4 py-3 text-white shadow-2xl"
+            data-testid="bill-bar"
+          >
+            <span className="text-sm font-semibold">{lines.reduce((n, l) => n + l.qty, 0)} item{lines.reduce((n, l) => n + l.qty, 0) > 1 ? "s" : ""} · {inr(t.total)}</span>
+            <span className="rounded-xl bg-brand px-3 py-1.5 text-sm font-bold">View & save ↓</span>
+          </button>
+        </div>
+      )}
 
       <Card className="mt-6">
         <h2 className="mb-4 font-display text-lg font-bold">Recent bills</h2>

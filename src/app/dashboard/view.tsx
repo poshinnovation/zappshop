@@ -48,14 +48,14 @@ export default function Overview() {
         subtitle={`Here’s what’s happening at ${store.name} today.`}
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0">
         <StatCard label="Today’s sales" value={inr(revenue)} icon={<IndianRupee className="size-5" />} tone="pink" />
         <StatCard label="Orders today" value={String(todayOrders.length)} icon={<ShoppingBag className="size-5" />} tone="purple" />
         <StatCard label="Active orders" value={String(active)} icon={<Bell className="size-5" />} tone="green" />
         <StatCard label="Menu items" value={String(data?.items.length ?? 0)} icon={<UtensilsCrossed className="size-5" />} tone="ink" />
       </div>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-3">
+      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3 [&>*]:min-w-0">
         <Card className="xl:col-span-2">
           <div className="flex items-center justify-between">
             <div>
@@ -100,7 +100,7 @@ export default function Overview() {
         </Card>
       </div>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-3">
+      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3 [&>*]:min-w-0">
         <Card className="xl:col-span-2">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="font-display text-lg font-bold">Recent orders</h2>

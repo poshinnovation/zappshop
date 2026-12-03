@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { LogOut, Menu, X, type LucideIcon } from "lucide-react";
+import { Grip, LogOut, Menu, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -13,6 +13,16 @@ import { cn } from "@/lib/utils";
 
 export type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean };
 
+/** Shorter names for the phone bottom bar. */
+const SHORT: Record<string, string> = {
+  "Platform overview": "Overview",
+  "Users & logins": "Users",
+  "Live orders": "Orders",
+  "Menu & products": "Menu",
+  "Kitchen & staff": "Kitchen",
+  "Design & website": "Design",
+};
+
 export function Shell({
   nav,
   me,
@@ -20,6 +30,8 @@ export function Shell({
   topRight,
   banner,
   dark,
+  tabs,
+  tabBadges,
   children,
 }: {
   nav: NavItem[];
@@ -28,11 +40,19 @@ export function Shell({
   topRight?: ReactNode;
   banner?: ReactNode;
   dark?: boolean;
+  /** Pages shown in the phone bottom bar (by href). Default: the first four. */
+  tabs?: string[];
+  /** Small red counters on bottom-bar tabs, by href. */
+  tabBadges?: Record<string, number>;
   children: ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const isActive = (n: NavItem) => (n.exact ? pathname === n.href : pathname.startsWith(n.href));
+  const tabItems = (tabs ? tabs.map((h) => nav.find((n) => n.href === h)).filter((n): n is NavItem => !!n) : nav.slice(0, 4)).slice(0, 4);
+  const moreActive = !tabItems.some(isActive);
+  const current = nav.find(isActive);
 
   const sidebar = (
     <div className={cn("flex h-full flex-col p-4", dark ? "bg-ink text-white" : "bg-white")}>
@@ -111,12 +131,42 @@ export function Shell({
           <button className="rounded-lg p-2 lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu">
             <Menu className="size-5" />
           </button>
-          <div className="flex flex-1 items-center justify-end gap-2">{topRight}</div>
+          {/* Phone: page name like an app title bar */}
+          <p className="min-w-0 flex-1 truncate font-display text-base font-bold lg:hidden">{current?.label ?? badge}</p>
+          <div className="flex items-center justify-end gap-2 lg:flex-1">{topRight}</div>
         </header>
-        <motion.main key={pathname} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="mx-auto max-w-7xl p-4 sm:p-8">
+        <motion.main key={pathname} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="mx-auto max-w-7xl p-4 pb-28 sm:p-8 lg:pb-8">
           {children}
         </motion.main>
       </div>
+
+      {/* Phone: app-style bottom tab bar */}
+      <nav
+        className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-ink/5 bg-white/95 backdrop-blur-lg lg:hidden"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        data-testid="tab-bar"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-5">
+          {tabItems.map((n) => {
+            const on = isActive(n);
+            const count = tabBadges?.[n.href] ?? 0;
+            return (
+              <Link key={n.href} href={n.href} className="relative flex flex-col items-center gap-0.5 py-2 text-[10px] font-semibold" style={{ color: on ? "#7e22ce" : "rgba(30,41,59,.5)" }}>
+                {on && <motion.span layoutId={`tab-${badge}`} className="absolute inset-x-3 top-0 h-[3px] rounded-b-full bg-brand" />}
+                <span className={cn("relative grid size-8 place-items-center rounded-xl transition", on && "bg-zpink-50")}>
+                  <n.icon className="size-5" />
+                  {count > 0 && <span className="absolute -right-1.5 -top-1 grid min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[9px] font-bold leading-4 text-white">{count > 99 ? "99+" : count}</span>}
+                </span>
+                <span className="max-w-full truncate px-1">{SHORT[n.label] ?? n.label}</span>
+              </Link>
+            );
+          })}
+          <button onClick={() => setOpen(true)} className="flex flex-col items-center gap-0.5 py-2 text-[10px] font-semibold" style={{ color: moreActive ? "#7e22ce" : "rgba(30,41,59,.5)" }} data-testid="tab-more">
+            <span className={cn("grid size-8 place-items-center rounded-xl", moreActive && "bg-zpink-50")}><Grip className="size-5" /></span>
+            More
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }

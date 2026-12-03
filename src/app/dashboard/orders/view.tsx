@@ -25,6 +25,7 @@ export default function OrdersPage() {
   const orders = data ?? [];
   const noun = spotFor(store.business_type).Noun;
   const [receipt, setReceipt] = useState<Invoice | null>(null);
+  const [tab, setTab] = useState<string>("new");
   // The bell + toast for new orders lives in the top bar (OrderAlerts), so it rings on every page.
 
   async function move(o: Order, status: OrderStatus) {
@@ -74,11 +75,25 @@ export default function OrdersPage() {
       {active.length === 0 ? (
         <EmptyState icon={<Flame className="size-6" />} title="No open orders" text="Open your store page from a QR code and place a test order. It will pop up here with a sound." />
       ) : (
+        <>
+        {/* Phone: one list at a time, like an app */}
+        <div className="sticky top-16 z-10 -mx-4 mb-4 grid grid-cols-4 gap-1 bg-mist/95 px-4 py-2 backdrop-blur lg:hidden" data-testid="order-tabs">
+          {[...COLUMNS.map((c) => ({ id: c.id as string, title: c.title, n: orders.filter((o) => o.status === c.id).length })), { id: "bills", title: "Bills", n: bills.length }].map((x) => (
+            <button
+              key={x.id}
+              onClick={() => setTab(x.id)}
+              className={cn("relative rounded-xl py-2 text-xs font-bold transition", tab === x.id ? "bg-white text-zpurple shadow-sm ring-1 ring-zpurple/20" : "text-ink/55")}
+            >
+              {x.title}
+              {x.n > 0 && <span className={cn("ml-1 rounded-full px-1.5 py-0.5 text-[10px]", x.id === "new" ? "bg-zpink text-white" : "bg-ink/10")}>{x.n}</span>}
+            </button>
+          ))}
+        </div>
         <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-4">
           {COLUMNS.map((col) => {
             const list = orders.filter((o) => o.status === col.id);
             return (
-              <div key={col.id} className="rounded-3xl bg-white/70 p-3 ring-1 ring-ink/5">
+              <div key={col.id} className={cn("rounded-3xl bg-white/70 p-3 ring-1 ring-ink/5", tab !== col.id && "hidden lg:block")}>
                 <div className="mb-3 flex items-center justify-between px-2 pt-1">
                   <div className="flex items-center gap-2">
                     <span className={cn("grid size-8 place-items-center rounded-xl bg-gradient-to-br text-white", col.tone)}>
@@ -132,7 +147,7 @@ export default function OrdersPage() {
               </div>
             );
           })}
-          <div className="rounded-3xl bg-white/70 p-3 ring-1 ring-ink/5">
+          <div className={cn("rounded-3xl bg-white/70 p-3 ring-1 ring-ink/5", tab !== "bills" && "hidden lg:block")}>
             <div className="mb-3 flex items-center justify-between px-2 pt-1">
               <div className="flex items-center gap-2">
                 <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-zpurple to-zpurple-deep text-white">
@@ -145,6 +160,7 @@ export default function OrdersPage() {
             <TableBills orders={orders} pay={{ name: store.name, upi_id: store.upi_id, upiQr: store.design.upiQr, business_type: store.business_type }} onSettle={settle} />
           </div>
         </div>
+        </>
       )}
       <Modal open={!!receipt} onClose={() => setReceipt(null)} title={receipt ? `Bill #${receipt.number} · paid ✓` : ""}>
         {receipt && <Receipt store={store} invoice={receipt} />}
