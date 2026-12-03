@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BellOff, ChefHat, CheckCheck, Download, Flame, Loader2, LogOut, Wallet, X } from "lucide-react";
+import { Bell, BellOff, ChefHat, CheckCheck, Download, Flame, Loader2, LogOut, Share, SquarePlus, Wallet, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { TableBills, openBills } from "@/components/TableBills";
@@ -114,6 +114,9 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
   // Install as an app (Android/Chrome gives us a prompt; iPhone uses Share → Add to Home Screen)
   const [installEvt, setInstallEvt] = useState<{ prompt: () => Promise<void> } | null>(null);
   const [standalone, setStandalone] = useState(false);
+  // iPhone/iPad: Apple has no install button, so we show the Share → Add to Home Screen steps.
+  const [ios, setIos] = useState(false);
+  const [iosHelp, setIosHelp] = useState(false);
 
   useEffect(() => {
     getPublicStore(k.slug).then((p) => setShop(p?.store ?? null)).catch(() => {});
@@ -203,6 +206,7 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
     // Running as the installed app?
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setStandalone(window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone === true);
+    setIos(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
     navigator.serviceWorker?.register("/kitchen-sw.js", { scope: "/kitchen" }).catch(() => {});
     return () => {
       window.removeEventListener("beforeunload", onUnload);
@@ -304,6 +308,11 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
           <button onClick={toggleSound} className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold ring-1", !ready ? "animate-pulse bg-amber-400/15 text-amber-200 ring-amber-300/40" : muted ? "bg-white/5 text-white/50 ring-white/10" : "bg-emerald-500/15 text-emerald-300 ring-emerald-400/30")}>
             {muted || !ready ? <BellOff className="size-4" /> : <Bell className="size-4" />} {!ready ? "Tap for sound" : muted ? "Sound off" : "Sound on"}
           </button>
+          {!standalone && !installEvt && ios && (
+            <button onClick={() => setIosHelp(true)} className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-2 text-xs font-bold" data-testid="install-ios">
+              <Download className="size-4" /> <span className="hidden sm:inline">Install app</span>
+            </button>
+          )}
           {!standalone && installEvt && (
             <button onClick={() => installEvt.prompt().then(() => setInstallEvt(null))} className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-2 text-xs font-bold" data-testid="install-app">
               <Download className="size-4" /> <span className="hidden sm:inline">Install app</span>
@@ -417,6 +426,25 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
           </div>
         </nav>
       )}
+
+      {/* iPhone: how to add the kitchen to the Home Screen */}
+      <AnimatePresence>
+        {iosHelp && (
+          <motion.div className="fixed inset-0 z-[60] grid place-items-end bg-black/60 p-4 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIosHelp(false)}>
+            <motion.div initial={{ y: 40 }} animate={{ y: 0 }} exit={{ y: 40 }} onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-3xl bg-night-2 p-6 ring-1 ring-white/10" data-testid="ios-help">
+              <p className="font-display text-xl font-bold">Install on iPhone</p>
+              <p className="mt-1 text-sm text-white/60">Open this page in <b className="text-white">Safari</b>, then:</p>
+              <ol className="mt-4 space-y-3 text-sm">
+                <li className="flex items-center gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-xl bg-white/10"><Share className="size-4" /></span><span>Tap the <b>Share</b> button (square with an arrow) at the bottom of Safari.</span></li>
+                <li className="flex items-center gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-xl bg-white/10"><SquarePlus className="size-4" /></span><span>Scroll down and tap <b>Add to Home Screen</b>.</span></li>
+                <li className="flex items-center gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-xl bg-brand"><ChefHat className="size-4" /></span><span>Tap <b>Add</b>, then open <b>Kitchen</b> from your Home Screen.</span></li>
+              </ol>
+              <p className="mt-4 rounded-xl bg-white/5 p-3 text-xs text-white/60">Keep the Kitchen app open on screen and the phone on charge. iPhone pauses apps in the background, so sounds play while the screen is showing.</p>
+              <button onClick={() => setIosHelp(false)} className="mt-4 w-full rounded-2xl bg-gradient-to-r from-zpink to-zpurple py-3 font-bold">Got it</button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* "Close the kitchen?" */}
       <AnimatePresence>
