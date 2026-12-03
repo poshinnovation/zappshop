@@ -6,8 +6,11 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** ₹1,250 or ₹472.50 (paise always shown as two digits when there are any). */
 export function inr(n: number) {
-  return "₹" + (Math.round(n * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  const v = Math.round((Number(n) || 0) * 100) / 100;
+  const whole = Number.isInteger(v);
+  return "₹" + v.toLocaleString("en-IN", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 });
 }
 
 export function slugify(s: string) {
@@ -73,6 +76,14 @@ export const PLANS: Record<
     features: ["Everything in Starter", "Unlimited items & tables", "Staff accounts", "Advanced reports", "Custom domain"],
   },
 };
+
+/** Only real bill lines (drops empty/broken entries that would show as "null × null"). */
+export function cleanLines(lines: unknown): Line[] {
+  if (!Array.isArray(lines)) return [];
+  return lines
+    .filter((l): l is Line => !!l && typeof l === "object" && typeof (l as Line).name === "string" && (l as Line).name.trim() !== "" && Number((l as Line).qty) > 0)
+    .map((l) => ({ ...l, qty: Number(l.qty), price: Number(l.price) || 0 }));
+}
 
 /** Valid sizes of an item (empty = single price). */
 export function variantsOf(it: Pick<Item, "variants">): Variant[] {

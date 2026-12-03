@@ -27,7 +27,7 @@ import type {
   KitchenSession,
   TrackedOrder,
 } from "./types";
-import { fileToDataUrl, slugify, totals, uid, variantsOf } from "./utils";
+import { cleanLines, fileToDataUrl, slugify, totals, uid, variantsOf } from "./utils";
 
 const DB_KEY = "zappshop-demo-db-v1";
 const SESSION_KEY = "zappshop-demo-session";
@@ -520,7 +520,7 @@ export async function trackOrders(ids: string[]): Promise<TrackedOrder[]> {
   }
   const { data, error } = await supabase().rpc("track_orders", { p_ids: ids.slice(0, 20) });
   fail(error);
-  return ((data ?? []) as TrackedOrder[]).map((o) => ({ ...o, payment_status: o.payment_status ?? "unpaid", subtotal: Number(o.subtotal), tax: Number(o.tax), total: Number(o.total) }));
+  return ((data ?? []) as TrackedOrder[]).map((o) => ({ ...o, lines: cleanLines(o.lines), payment_status: o.payment_status ?? "unpaid", subtotal: Number(o.subtotal), tax: Number(o.tax), total: Number(o.total) }));
 }
 
 /** Customer (or staff): "We're done, bring the bill". */
@@ -587,7 +587,7 @@ export async function settleOrders(storeId: string, ids: string[], mode: Payment
     const open = db.orders.filter((o) => o.store_id === storeId && ids.includes(o.id) && o.status !== "cancelled" && o.payment_status !== "paid");
     if (!open.length) throw new Error("Nothing to pay");
     const merged = new Map<string, Line>();
-    open.flatMap((o) => o.lines).forEach((l) => {
+    open.flatMap((o) => cleanLines(o.lines)).forEach((l) => {
       const k = `${l.item_id}|${l.name}|${l.price}`;
       const ex = merged.get(k);
       if (ex) ex.qty += l.qty;
@@ -625,7 +625,7 @@ export async function settleOrders(storeId: string, ids: string[], mode: Payment
 
 /** Normalise rows from the database (numeric columns arrive as strings; older rows lack payment fields). */
 function normOrder(o: Order): Order {
-  return { ...o, subtotal: Number(o.subtotal), tax: Number(o.tax), total: Number(o.total), payment_status: (o.payment_status ?? "unpaid") as PaymentStatus, payment_mode: o.payment_mode ?? null, paid_at: o.paid_at ?? null, bill_requested_at: o.bill_requested_at ?? null };
+  return { ...o, lines: cleanLines(o.lines), subtotal: Number(o.subtotal), tax: Number(o.tax), total: Number(o.total), payment_status: (o.payment_status ?? "unpaid") as PaymentStatus, payment_mode: o.payment_mode ?? null, paid_at: o.paid_at ?? null, bill_requested_at: o.bill_requested_at ?? null };
 }
 
 /* ------------------------------------------------------------------ */
@@ -760,6 +760,7 @@ export async function listInvoices(storeId: string): Promise<Invoice[]> {
   if (IS_DEMO) {
     return load()
       .invoices.filter((i) => i.store_id === storeId)
+      .map((i) => ({ ...i, lines: cleanLines(i.lines) }))
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
   const { data, error } = await supabase()
@@ -769,7 +770,7 @@ export async function listInvoices(storeId: string): Promise<Invoice[]> {
     .order("created_at", { ascending: false })
     .limit(500);
   fail(error);
-  return (data ?? []) as Invoice[];
+  return ((data ?? []) as Invoice[]).map((i) => ({ ...i, lines: cleanLines(i.lines), subtotal: Number(i.subtotal), discount: Number(i.discount), tax: Number(i.tax), total: Number(i.total) }));
 }
 
 export async function createInvoice(input: {

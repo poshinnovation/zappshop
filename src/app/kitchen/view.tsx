@@ -381,7 +381,7 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
               </h2>
               <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-sm font-bold">{openBills(orders, noun).length}</span>
             </div>
-            <TableBills dark orders={orders} pay={{ name: k.name, upi_id: shop?.upi_id ?? "", upiQr: shop?.design.upiQr, business_type: k.business_type }} onSettle={settle} />
+            <TableBills dark orders={orders} store={shop} pay={{ name: k.name, upi_id: shop?.upi_id ?? "", upiQr: shop?.design.upiQr, business_type: k.business_type }} onSettle={settle} />
           </section>
         </div>
       )}

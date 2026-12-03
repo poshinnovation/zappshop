@@ -157,7 +157,7 @@ export default function OrdersPage() {
               </div>
               <Badge tone="purple">{bills.length}</Badge>
             </div>
-            <TableBills orders={orders} pay={{ name: store.name, upi_id: store.upi_id, upiQr: store.design.upiQr, business_type: store.business_type }} onSettle={settle} />
+            <TableBills orders={orders} store={store} pay={{ name: store.name, upi_id: store.upi_id, upiQr: store.design.upiQr, business_type: store.business_type }} onSettle={settle} />
           </div>
         </div>
         </>

@@ -1,78 +1,162 @@
 "use client";
 
 import { MessageCircle, MessageSquareText, Printer } from "lucide-react";
+import QRCode from "qrcode";
 import { useState } from "react";
 import { QrImage } from "@/components/QR";
 import { Button, Input } from "@/components/ui";
 import type { Invoice, Store } from "@/lib/types";
-import { inr, intlPhone } from "@/lib/utils";
+import { cleanLines, inr, intlPhone, upiLink } from "@/lib/utils";
 
-function receiptText(store: Store, inv: Invoice) {
-  const lines = inv.lines.map((l) => `${l.qty} x ${l.name} — ${inr(l.price * l.qty)}`).join("\n");
-  return `*${store.name}*\nBill #${inv.number} · ${new Date(inv.created_at).toLocaleString("en-IN")}\n\n${lines}\n\nSubtotal: ${inr(inv.subtotal)}${inv.discount ? `\nDiscount: -${inr(inv.discount)}` : ""}\nTax (${store.tax_rate}%): ${inr(inv.tax)}\n*Total: ${inr(inv.total)}*\nPaid by ${inv.payment_mode.toUpperCase()}\n\nThank you! 💖`;
+const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+const MODE: Record<string, string> = { cash: "Cash", upi: "UPI", card: "Card" };
+
+/**
+ * A bill. "draft" = not paid yet (shown before marking paid): it says
+ * "Amount due" and offers the UPI QR, instead of "Paid by …".
+ */
+type Props = { store: Store; invoice: Invoice; draft?: boolean; title?: string };
+
+function header(inv: Invoice, draft: boolean, title?: string) {
+  return draft ? title ?? "Bill" : `Bill #${inv.number}`;
 }
 
-/** Plain-text version for SMS (no WhatsApp bold marks or emoji, kept short). */
-function smsText(store: Store, inv: Invoice) {
-  const items = inv.lines.map((l) => `${l.qty}x ${l.name} ${inr(l.price * l.qty)}`).join(", ");
-  return `${store.name} - Bill #${inv.number}\n${items}\nTotal: ${inr(inv.total)} (paid by ${inv.payment_mode.toUpperCase()})\nThank you!`;
+/** WhatsApp message (uses *bold*). */
+function whatsappText(store: Store, inv: Invoice, draft: boolean, title?: string) {
+  const lines = cleanLines(inv.lines);
+  const rows = lines.map((l) => `${l.qty} × ${l.name} — ${inr(l.price * l.qty)}`).join("\n");
+  const pay = draft
+    ? store.upi_id
+      ? `*Amount due: ${inr(inv.total)}*\nPay by UPI: ${store.upi_id}`
+      : `*Amount due: ${inr(inv.total)}*`
+    : `*Total: ${inr(inv.total)}*\nPaid by ${MODE[inv.payment_mode] ?? inv.payment_mode} ✅`;
+  return [
+    `*${store.name}*`,
+    `${header(inv, draft, title)} · ${when(inv.created_at)}`,
+    inv.customer_name || null,
+    "",
+    rows,
+    "────────────",
+    `Subtotal: ${inr(inv.subtotal)}`,
+    inv.discount ? `Discount: -${inr(inv.discount)}` : null,
+    inv.tax ? `Tax (${store.tax_rate}%): ${inr(inv.tax)}` : null,
+    pay,
+    "",
+    "Thank you! Visit again 🙏",
+  ]
+    .filter((x) => x !== null)
+    .join("\n");
 }
 
-function printReceipt(store: Store, inv: Invoice) {
-  const w = window.open("", "_blank", "width=380,height=640");
+/** SMS (plain text, short). */
+function smsText(store: Store, inv: Invoice, draft: boolean, title?: string) {
+  const items = cleanLines(inv.lines).map((l) => `${l.qty}x ${l.name} ${inr(l.price * l.qty)}`).join(", ");
+  const end = draft ? `Amount due: ${inr(inv.total)}${store.upi_id ? `. UPI: ${store.upi_id}` : ""}` : `Total: ${inr(inv.total)} (paid by ${MODE[inv.payment_mode] ?? inv.payment_mode})`;
+  return `${store.name} - ${header(inv, draft, title)}\n${items}\n${end}\nThank you!`;
+}
+
+/** Printable receipt sized for 58/80 mm receipt printers (also fine on A4). */
+async function printReceipt(store: Store, inv: Invoice, draft: boolean, title?: string) {
+  const w = window.open("", "_blank", "width=420,height=700");
   if (!w) return;
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-  const rows = inv.lines.map((l) => `<tr><td>${l.qty} × ${esc(l.name)}</td><td style="text-align:right">${inr(l.price * l.qty)}</td></tr>`).join("");
-  w.document.write(`<!doctype html><html><head><title>Bill #${inv.number}</title><style>
-    body{font-family:ui-monospace,Menlo,monospace;width:280px;margin:16px auto;color:#111;font-size:13px}
-    h1{font-size:16px;text-align:center;margin:0 0 2px} p{margin:2px 0;text-align:center}
-    table{width:100%;border-collapse:collapse;margin:10px 0} td{padding:3px 0}
-    .t td{border-top:1px dashed #999;padding-top:6px} .big{font-size:16px;font-weight:700}
+  const lines = cleanLines(inv.lines);
+  const qr = draft && store.upi_id ? await QRCode.toDataURL(upiLink(store.upi_id, store.name, inv.total, `${store.name} bill`), { width: 240, margin: 1 }) : "";
+  const rows = lines
+    .map((l) => `<tr><td class="n" colspan="2">${esc(l.name)}</td></tr><tr><td class="q">${l.qty} × ${inr(l.price)}</td><td class="r">${inr(l.price * l.qty)}</td></tr>`)
+    .join("");
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(header(inv, draft, title))} · ${esc(store.name)}</title><style>
+    @page{margin:4mm}
+    body{font-family:ui-monospace,"Courier New",Menlo,monospace;max-width:72mm;margin:0 auto;padding:6px;color:#000;font-size:12.5px;line-height:1.35}
+    h1{font-size:16px;text-align:center;margin:0 0 2px;font-family:system-ui,sans-serif}
+    p{margin:1px 0;text-align:center}
+    .muted{color:#444;font-size:11.5px}
+    hr{border:0;border-top:1px dashed #000;margin:7px 0}
+    table{width:100%;border-collapse:collapse}
+    td{padding:1px 0;vertical-align:top}
+    td.n{font-weight:600;padding-top:4px}
+    td.q{color:#333;padding-left:8px}
+    td.r{text-align:right;white-space:nowrap}
+    .tot td{font-size:15px;font-weight:800;padding-top:4px}
+    .tag{display:inline-block;border:1.5px solid #000;padding:2px 8px;font-weight:800;margin-top:6px}
+    img{display:block;margin:6px auto;width:38mm;height:38mm}
+    @media print{.noprint{display:none}}
+    .noprint{text-align:center;margin:10px 0} .noprint button{font:600 14px system-ui;padding:8px 18px;border-radius:8px;border:0;background:#7e22ce;color:#fff}
   </style></head><body>
-  <h1>${esc(store.name)}</h1><p>${esc(store.address || "")}</p><p>${esc(store.phone || "")}</p>
-  <p>Bill #${inv.number} · ${new Date(inv.created_at).toLocaleString("en-IN")}</p>
-  ${inv.customer_name ? `<p>Customer: ${esc(inv.customer_name)}</p>` : ""}
-  <table>${rows}
-  <tr class="t"><td>Subtotal</td><td style="text-align:right">${inr(inv.subtotal)}</td></tr>
-  ${inv.discount ? `<tr><td>Discount</td><td style="text-align:right">-${inr(inv.discount)}</td></tr>` : ""}
-  <tr><td>Tax (${store.tax_rate}%)</td><td style="text-align:right">${inr(inv.tax)}</td></tr>
-  <tr class="t big"><td>TOTAL</td><td style="text-align:right">${inr(inv.total)}</td></tr></table>
-  <p>Paid by ${inv.payment_mode.toUpperCase()}</p><p style="margin-top:10px">Thank you! Visit again ♥</p><p style="font-size:10px;color:#888">Powered by ZappShop</p>
-  <script>window.onload=()=>{window.print();}</script></body></html>`);
+  <div class="noprint"><button onclick="window.print()">Print</button></div>
+  <h1>${esc(store.name)}</h1>
+  ${store.address ? `<p class="muted">${esc(store.address)}</p>` : ""}
+  ${store.phone ? `<p class="muted">Ph: ${esc(store.phone)}</p>` : ""}
+  <hr>
+  <p><b>${esc(header(inv, draft, title))}</b></p>
+  <p class="muted">${when(inv.created_at)}</p>
+  ${inv.customer_name ? `<p class="muted">${esc(inv.customer_name)}</p>` : ""}
+  <hr>
+  <table>${rows}</table>
+  <hr>
+  <table>
+    <tr><td>Subtotal</td><td class="r">${inr(inv.subtotal)}</td></tr>
+    ${inv.discount ? `<tr><td>Discount</td><td class="r">-${inr(inv.discount)}</td></tr>` : ""}
+    ${inv.tax ? `<tr><td>Tax (${store.tax_rate}%)</td><td class="r">${inr(inv.tax)}</td></tr>` : ""}
+    <tr class="tot"><td>${draft ? "AMOUNT DUE" : "TOTAL"}</td><td class="r">${inr(inv.total)}</td></tr>
+  </table>
+  <p>${draft ? `<span class="tag">NOT PAID YET</span>` : `<span class="tag">PAID · ${esc(MODE[inv.payment_mode] ?? inv.payment_mode)}</span>`}</p>
+  ${qr ? `<img src="${qr}" alt=""><p class="muted">Scan to pay by UPI · ${esc(store.upi_id)}</p>` : ""}
+  <hr>
+  <p>Thank you! Visit again</p>
+  <p class="muted" style="font-size:10px">Powered by ZappShop</p>
+  <script>window.onload=()=>setTimeout(()=>window.print(),250)</script></body></html>`);
   w.document.close();
 }
 
-export function Receipt({ store, invoice }: { store: Store; invoice: Invoice }) {
-  const upi = store.upi_id ? `upi://pay?pa=${encodeURIComponent(store.upi_id)}&pn=${encodeURIComponent(store.name)}&am=${invoice.total}&cu=INR&tn=${encodeURIComponent(`Bill ${invoice.number}`)}` : "";
+export function Receipt({ store, invoice, draft = false, title }: Props) {
+  const lines = cleanLines(invoice.lines);
+  const upi = draft && store.upi_id ? upiLink(store.upi_id, store.name, invoice.total, `${store.name} bill`) : "";
   const [phone, setPhone] = useState(invoice.customer_phone ?? "");
   const num = intlPhone(phone);
   // No number: WhatsApp opens its contact picker; SMS opens a new message.
-  const wa = `https://wa.me/${num}?text=${encodeURIComponent(receiptText(store, invoice))}`;
-  const sms = `sms:${num ? "+" + num : ""}?&body=${encodeURIComponent(smsText(store, invoice))}`;
+  const wa = `https://wa.me/${num}?text=${encodeURIComponent(whatsappText(store, invoice, draft, title))}`;
+  const sms = `sms:${num ? "+" + num : ""}?&body=${encodeURIComponent(smsText(store, invoice, draft, title))}`;
   return (
-    <div>
-      <div className="rounded-2xl bg-zpink-50/60 p-5 font-mono text-sm ring-1 ring-zpink-soft/50">
-        <p className="text-center font-sans text-lg font-bold">{store.name}</p>
-        <p className="text-center text-xs text-ink/50">Bill #{invoice.number} · {new Date(invoice.created_at).toLocaleString("en-IN")}</p>
+    <div data-testid="receipt">
+      <div className="rounded-2xl bg-zpink-50/60 p-4 text-sm ring-1 ring-zpink-soft/50 sm:p-5">
+        <p className="text-center font-display text-lg font-bold">{store.name}</p>
+        <p className="text-center text-xs text-ink/50">{header(invoice, draft, title)} · {when(invoice.created_at)}</p>
+        {invoice.customer_name && <p className="text-center text-xs text-ink/50">{invoice.customer_name}</p>}
         <div className="my-3 border-t border-dashed border-ink/20" />
-        {invoice.lines.map((l, i) => (
-          <div key={i} className="flex justify-between py-0.5">
-            <span>{l.qty} × {l.name}</span>
-            <span>{inr(l.price * l.qty)}</span>
-          </div>
-        ))}
+        <div className="space-y-1.5">
+          {lines.map((l, i) => (
+            <div key={i} className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-semibold leading-snug">{l.name}</p>
+                <p className="text-xs text-ink/50">{l.qty} × {inr(l.price)}</p>
+              </div>
+              <span className="shrink-0 font-semibold tabular-nums">{inr(l.price * l.qty)}</span>
+            </div>
+          ))}
+        </div>
         <div className="my-3 border-t border-dashed border-ink/20" />
-        <div className="flex justify-between text-ink/60"><span>Subtotal</span><span>{inr(invoice.subtotal)}</span></div>
-        {invoice.discount > 0 && <div className="flex justify-between text-ink/60"><span>Discount</span><span>-{inr(invoice.discount)}</span></div>}
-        <div className="flex justify-between text-ink/60"><span>Tax ({store.tax_rate}%)</span><span>{inr(invoice.tax)}</span></div>
-        <div className="mt-2 flex justify-between text-lg font-bold"><span>Total</span><span className="text-zpurple">{inr(invoice.total)}</span></div>
+        <div className="space-y-0.5 tabular-nums">
+          <div className="flex justify-between text-ink/60"><span>Subtotal</span><span>{inr(invoice.subtotal)}</span></div>
+          {invoice.discount > 0 && <div className="flex justify-between text-ink/60"><span>Discount</span><span>-{inr(invoice.discount)}</span></div>}
+          {invoice.tax > 0 && <div className="flex justify-between text-ink/60"><span>Tax ({store.tax_rate}%)</span><span>{inr(invoice.tax)}</span></div>}
+          <div className="mt-2 flex justify-between text-lg font-bold"><span>{draft ? "Amount due" : "Total"}</span><span className="text-zpurple">{inr(invoice.total)}</span></div>
+        </div>
+        <p className="mt-2 text-center">
+          {draft ? (
+            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">Not paid yet</span>
+          ) : (
+            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">Paid · {MODE[invoice.payment_mode] ?? invoice.payment_mode}</span>
+          )}
+        </p>
       </div>
       {upi && (
-        <div className="mt-4 flex items-center gap-4 rounded-2xl bg-white p-3 ring-1 ring-ink/5">
-          <QrImage text={upi} className="size-24" />
-          <div className="text-sm">
+        <div className="mt-3 flex items-center gap-4 rounded-2xl bg-white p-3 ring-1 ring-ink/5">
+          <QrImage text={upi} className="size-24 shrink-0" />
+          <div className="min-w-0 text-sm">
             <p className="font-bold">Scan to pay by UPI</p>
-            <p className="text-ink/50">{store.upi_id} · {inr(invoice.total)}</p>
+            <p className="break-all text-ink/50">{store.upi_id}</p>
+            <p className="font-bold text-zpurple">{inr(invoice.total)}</p>
           </div>
         </div>
       )}
@@ -83,16 +167,16 @@ export function Receipt({ store, invoice }: { store: Store; invoice: Invoice }) 
       </div>
       <div className="mt-3 grid grid-cols-3 gap-2">
         <a href={wa} target="_blank" rel="noreferrer" data-testid="send-whatsapp">
-          <Button variant="secondary" className="w-full bg-emerald-50 text-emerald-700 hover:bg-emerald-100">
+          <Button variant="secondary" className="w-full bg-emerald-50 px-2 text-emerald-700 hover:bg-emerald-100">
             <MessageCircle className="size-4" /> WhatsApp
           </Button>
         </a>
         <a href={sms} data-testid="send-sms">
-          <Button variant="secondary" className="w-full bg-sky-50 text-sky-700 hover:bg-sky-100">
+          <Button variant="secondary" className="w-full bg-sky-50 px-2 text-sky-700 hover:bg-sky-100">
             <MessageSquareText className="size-4" /> SMS
           </Button>
         </a>
-        <Button variant="dark" onClick={() => printReceipt(store, invoice)}>
+        <Button variant="dark" className="px-2" onClick={() => printReceipt(store, invoice, draft, title)} data-testid="print-bill">
           <Printer className="size-4" /> Print
         </Button>
       </div>
