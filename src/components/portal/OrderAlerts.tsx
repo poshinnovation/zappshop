@@ -1,9 +1,10 @@
 "use client";
 
-import { Bell, BellOff, BellRing } from "lucide-react";
+import { Bell, BellOff, BellRing, Smartphone } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui";
-import { listOrders } from "@/lib/api";
+import { listOrders, savePushSub } from "@/lib/api";
+import { getPushSub, isIOS, isStandalone, pushSupported } from "@/lib/push";
 import { useLive } from "@/lib/hooks";
 import { onSoundState, playSound, soundReady, unlockSound } from "@/lib/sound";
 import type { Store } from "@/lib/types";
@@ -112,6 +113,8 @@ export function OrderAlerts({ store }: { store: Store }) {
 
   const off = !ready || muted;
   return (
+    <>
+    <PhoneAlerts store={store} />
     <button
       onClick={toggle}
       title={!ready ? "Tap to turn on order sound" : muted ? "Order sound is off" : "Order sound is on"}
@@ -122,6 +125,65 @@ export function OrderAlerts({ store }: { store: Store }) {
     >
       {!ready ? <BellRing className="size-3.5" /> : muted ? <BellOff className="size-3.5" /> : <Bell className="size-3.5" />}
       <span className="hidden sm:inline">{!ready ? "Turn on order sound" : off ? "Sound off" : "Sound on"}</span>
+    </button>
+    </>
+  );
+}
+
+/**
+ * "Phone alerts" button: push notifications for new orders and bill requests
+ * on this device, even when ZappShop is closed. Hidden once turned on.
+ */
+function PhoneAlerts({ store }: { store: Store }) {
+  const [state, setState] = useState<"hidden" | "offer" | "busy">("hidden");
+
+  useEffect(() => {
+    if (!pushSupported()) {
+      // iPhone in Safari (not installed): show the button so we can explain how.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (isIOS() && !isStandalone()) setState("offer");
+      return;
+    }
+    if (Notification.permission === "granted") {
+      // Already on: keep this device saved (quietly).
+      getPushSub("/dashboard", false).then((s) => s && savePushSub(store.id, s)).catch(() => {});
+      return;
+    }
+    if (Notification.permission === "default") setState("offer");
+  }, [store.id]);
+
+  async function turnOn() {
+    if (!pushSupported()) {
+      toast.error("On iPhone: open zappshop.com in Safari → Share → Add to Home Screen, open it from there, then tap Phone alerts.");
+      return;
+    }
+    setState("busy");
+    try {
+      const s = await getPushSub("/dashboard");
+      if (!s) {
+        toast.error("Notifications are blocked. Allow them for zappshop.com in your phone or browser settings.");
+        setState("offer");
+        return;
+      }
+      await savePushSub(store.id, s);
+      toast.success("Phone alerts on: new orders and bill requests will pop up here, even when ZappShop is closed.");
+      setState("hidden");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not turn on alerts");
+      setState("offer");
+    }
+  }
+
+  if (state === "hidden") return null;
+  return (
+    <button
+      onClick={turnOn}
+      disabled={state === "busy"}
+      title="Get order alerts on this phone, even when ZappShop is closed"
+      className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-1.5 text-xs font-semibold text-white shadow-sm disabled:opacity-60"
+      data-testid="phone-alerts"
+    >
+      <Smartphone className="size-3.5" /> <span className="hidden sm:inline">Phone alerts</span>
     </button>
   );
 }

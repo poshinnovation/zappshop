@@ -6,7 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { TableBills, openBills } from "@/components/TableBills";
 import { Logo, Spinner } from "@/components/ui";
-import { getKitchenSession, getPublicStore, kitchenLogin, kitchenLogout, kitchenOrders, kitchenSetStatus, settleOrders, subscribe } from "@/lib/api";
+import { getKitchenSession, getPublicStore, kitchenLogin, kitchenLogout, kitchenOrders, kitchenSetStatus, saveKitchenPushSub, settleOrders, subscribe } from "@/lib/api";
+import { getPushSub, pushSupported } from "@/lib/push";
 import { IS_DEMO } from "@/lib/config";
 import { onSoundState, playSound, soundReady, unlockSound } from "@/lib/sound";
 import type { KitchenSession, Order, OrderStatus, PaymentMode, Store } from "@/lib/types";
@@ -117,6 +118,7 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
   // iPhone/iPad: Apple has no install button, so we show the Share → Add to Home Screen steps.
   const [ios, setIos] = useState(false);
   const [iosHelp, setIosHelp] = useState(false);
+  const [pushOn, setPushOn] = useState(false);
 
   useEffect(() => {
     getPublicStore(k.slug).then((p) => setShop(p?.store ?? null)).catch(() => {});
@@ -208,12 +210,17 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
     setStandalone(window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone === true);
     setIos(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
     navigator.serviceWorker?.register("/kitchen-sw.js", { scope: "/kitchen" }).catch(() => {});
+    // Already allowed before: make sure this device is still saved for alerts.
+    if (pushSupported() && Notification.permission === "granted") {
+      setPushOn(true);
+      getPushSub("/kitchen", false).then((s) => s && saveKitchenPushSub(k, s)).catch(() => {});
+    }
     return () => {
       window.removeEventListener("beforeunload", onUnload);
       window.removeEventListener("popstate", onBack);
       window.removeEventListener("beforeinstallprompt", onPrompt);
     };
-  }, []);
+  }, [k]);
 
   function closeKitchen(mode: "leave" | "logout") {
     leaving.current = true;
@@ -279,7 +286,8 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
           onClick={() => {
             setStarted(true);
             unlockSound().then(() => playSound("order"));
-            if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+            // Push alerts: reach this device even when the app is closed (iPhone: installed app only).
+            getPushSub("/kitchen").then((s) => s && saveKitchenPushSub(k, s)).then(() => setPushOn(pushSupported() && Notification.permission === "granted")).catch(() => {});
           }}
           className="fixed inset-0 z-50 grid place-items-center bg-night/95 p-6 text-center backdrop-blur"
         >
@@ -300,7 +308,7 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
             <p className="truncate font-display text-base font-bold sm:text-lg">{k.name}</p>
             <p className="flex items-center gap-1.5 text-xs text-white/55">
               <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex size-2 rounded-full bg-emerald-500" /></span>
-              Live · {servedToday} served today
+              Live · {servedToday} served today{pushOn && " · alerts on"}
             </p>
           </div>
         </div>
@@ -439,7 +447,7 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
                 <li className="flex items-center gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-xl bg-white/10"><SquarePlus className="size-4" /></span><span>Scroll down and tap <b>Add to Home Screen</b>.</span></li>
                 <li className="flex items-center gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-xl bg-brand"><ChefHat className="size-4" /></span><span>Tap <b>Add</b>, then open <b>Kitchen</b> from your Home Screen.</span></li>
               </ol>
-              <p className="mt-4 rounded-xl bg-white/5 p-3 text-xs text-white/60">Keep the Kitchen app open on screen and the phone on charge. iPhone pauses apps in the background, so sounds play while the screen is showing.</p>
+              <p className="mt-4 rounded-xl bg-white/5 p-3 text-xs text-white/60">Then open <b className="text-white">Kitchen</b> from the Home Screen, tap <b className="text-white">Tap to start</b> and choose <b className="text-white">Allow</b> for notifications. New orders and bill requests will then pop up with a sound even when the app is closed (iPhone with iOS 16.4 or newer).</p>
               <button onClick={() => setIosHelp(false)} className="mt-4 w-full rounded-2xl bg-gradient-to-r from-zpink to-zpurple py-3 font-bold">Got it</button>
             </motion.div>
           </motion.div>

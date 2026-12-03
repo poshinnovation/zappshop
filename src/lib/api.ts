@@ -722,6 +722,20 @@ export async function kitchenOrders(k: KitchenSession): Promise<Order[]> {
   return ((data ?? []) as Order[]).map(normOrder);
 }
 
+/** Push alerts: save this owner device for the store (does nothing in demo mode). */
+export async function savePushSub(storeId: string, s: { endpoint: string; p256dh: string; auth: string }) {
+  if (IS_DEMO) return;
+  const { error } = await supabase().rpc("push_subscribe", { p_store: storeId, p_endpoint: s.endpoint, p_p256dh: s.p256dh, p_auth: s.auth });
+  if (error && !/push_subscribe|PGRST202|schema cache/i.test(error.message)) throw new Error(error.message);
+}
+
+/** Push alerts: save this kitchen device (checked with the kitchen code). */
+export async function saveKitchenPushSub(k: KitchenSession, s: { endpoint: string; p256dh: string; auth: string }) {
+  if (IS_DEMO) return;
+  const { error } = await supabase().rpc("kitchen_push_subscribe", { p_store: k.storeId, p_code: k.code, p_endpoint: s.endpoint, p_p256dh: s.p256dh, p_auth: s.auth });
+  if (error && !/kitchen_push_subscribe|PGRST202|schema cache/i.test(error.message)) throw new Error(error.message);
+}
+
 export async function kitchenSetStatus(k: KitchenSession, order: Order, status: OrderStatus) {
   if (IS_DEMO) {
     kitchenCheck(k);
