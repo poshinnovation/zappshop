@@ -59,21 +59,21 @@ export const PLANS: Record<
     price: 0,
     items: 30,
     tables: 3,
-    features: ["Quick Bill", "30 menu items", "3 QR tables", "Store website"],
+    features: ["Quick Bill", "30 menu items", "3 QR codes", "Store website"],
   },
   starter: {
     name: "Starter",
     price: 999,
     items: 200,
-    tables: 20,
-    features: ["Everything in Free", "200 menu items", "20 QR tables", "Live order screen", "WhatsApp bills"],
+    tables: 5,
+    features: ["Everything in Free", "200 menu items", "5 QR codes", "Live order screen", "WhatsApp bills"],
   },
   pro: {
     name: "Pro",
     price: 1499,
     items: Infinity,
     tables: Infinity,
-    features: ["Everything in Starter", "Unlimited items & tables", "Staff accounts", "Advanced reports", "Custom domain"],
+    features: ["Everything in Starter", "Unlimited QR codes", "Unlimited menu items", "Staff accounts", "Advanced reports", "Custom domain"],
   },
 };
 

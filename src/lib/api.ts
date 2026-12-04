@@ -462,6 +462,9 @@ export async function setOrderStatus(id: string, status: OrderStatus) {
 }
 
 /** Called by customers from the public QR menu. Prices are re-checked on the server in live mode. */
+/** Shown (and handled by the customer page) when a finished visit tries to order again. */
+export const VISIT_ENDED = "This visit has ended. Please scan the QR code on your table to order again.";
+
 export async function placeOrder(input: {
   storeId: string;
   tableLabel: string | null;
@@ -469,11 +472,19 @@ export async function placeOrder(input: {
   customerPhone: string;
   note: string;
   lines: Line[];
+  /** Private id of this phone page's visit: a finished visit can't order again. */
+  visit?: string;
 }): Promise<{ id: string | null; number: number }> {
   if (IS_DEMO) {
     return mutate((db) => {
       const store = db.stores.find((s) => s.id === input.storeId);
       if (!store || store.status !== "active") throw new Error("This store is not taking orders right now.");
+      if (input.visit) {
+        const mine = db.orders.filter((o) => o.store_id === store.id && o.visit_id === input.visit);
+        const finished = mine.some((o) => o.payment_status === "paid" && (o.status === "served" || !!o.bill_requested_at));
+        const open = mine.some((o) => o.payment_status !== "paid" && o.status !== "cancelled");
+        if (finished && !open) throw new Error(VISIT_ENDED);
+      }
       const lines = input.lines.map((l) => {
         const item = db.items.find((i) => i.id === l.item_id);
         if (!item) return l;
@@ -488,7 +499,7 @@ export async function placeOrder(input: {
       const id = uid();
       db.orders.push({
         id, store_id: store.id, number, table_label: input.tableLabel, customer_name: input.customerName,
-        customer_phone: input.customerPhone, note: input.note, lines, ...t, status: "new", payment_status: "unpaid", payment_mode: null, paid_at: null, created_at: new Date().toISOString(),
+        customer_phone: input.customerPhone, note: input.note, lines, ...t, status: "new", payment_status: "unpaid", payment_mode: null, paid_at: null, created_at: new Date().toISOString(), visit_id: input.visit ?? null,
       });
       return { id, number };
     });
@@ -501,8 +512,13 @@ export async function placeOrder(input: {
     p_note: input.note,
     p_lines: input.lines.map((l) => ({ item_id: l.item_id, qty: l.qty, ...(l.variant ? { variant: l.variant } : {}) })),
   };
-  const v2 = await supabase().rpc("place_order_v2", args);
+  let v2 = await supabase().rpc("place_order_v2", input.visit ? { ...args, p_visit: input.visit } : args);
+  // Database not updated yet (010): the order function doesn't take a visit id; send without it.
+  if (v2.error && input.visit && /p_visit|PGRST202|schema cache|function/i.test(`${v2.error.message} ${v2.error.code ?? ""}`)) {
+    v2 = await supabase().rpc("place_order_v2", args);
+  }
   if (!v2.error) return v2.data as { id: string; number: number };
+  if (/visit has ended/i.test(v2.error.message)) throw new Error(VISIT_ENDED);
   // Database not updated yet (002_kitchen_and_tracking.sql): fall back, without tracking.
   if (!/place_order_v2|PGRST202|schema cache/i.test(`${v2.error.message} ${v2.error.code ?? ""}`)) throw new Error(v2.error.message);
   const { data, error } = await supabase().rpc("place_order", args);

@@ -1,9 +1,9 @@
 "use client";
 
 import { AnimatePresence, motion, useScroll, useTransform } from "framer-motion";
-import { BellRing, CheckCircle2, ChefHat, ChevronDown, ChevronLeft, ChevronRight, Clock, List, Loader2, MapPin, Minus, Phone, Plus, ShoppingBag, X } from "lucide-react";
-import { useMemo, useRef, useState, type CSSProperties } from "react";
-import { placeOrder } from "@/lib/api";
+import { BellRing, CheckCircle2, ChefHat, ChevronDown, QrCode, Heart, ChevronLeft, ChevronRight, Clock, List, Loader2, MapPin, Minus, Phone, Plus, ShoppingBag, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { placeOrder, VISIT_ENDED } from "@/lib/api";
 import type { Category, Item, Line, SectionId, Store, ThemeId, Variant } from "@/lib/types";
 import { cn, inr, lineFor, lineKey, spotFor, totals, uid, variantsOf } from "@/lib/utils";
 import { itemEmoji } from "./emoji";
@@ -65,6 +65,53 @@ export function StoreSite({
   const [trackOpen, setTrackOpen] = useState(false);
   const [sizeFor, setSizeFor] = useState<Item | null>(null);
   const tracker = useOrderTracker(store, { demo, disabled: preview });
+
+  // ---- One visit per phone page (tab) ----
+  // Each page gets a private visit id. When the visit is finished (served/billed
+  // and paid) the page shows "Thank you" and the menu is locked: refreshing or
+  // going back keeps it locked. To order again the customer scans the QR again
+  // (a new page = a new visit). The server also refuses orders from a finished visit.
+  const visitKey = `zappshop-visit-${store.id}`;
+  const closedKey = `zappshop-visit-closed-${store.id}`;
+  const orderedKey = `zappshop-visit-ordered-${store.id}`;
+  const [visit, setVisit] = useState("");
+  const [ended, setEnded] = useState(false);
+  useEffect(() => {
+    if (preview) return;
+    let v = sessionStorage.getItem(visitKey);
+    if (!v) {
+      v = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : uid() + uid();
+      sessionStorage.setItem(visitKey, v);
+    }
+    // Read this page's visit once (browser-only storage).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setVisit(v);
+    if (sessionStorage.getItem(closedKey) === v) setEnded(true);
+  }, [preview, visitKey, closedKey]);
+  const endVisit = () => {
+    if (preview || demo) return;
+    if (visit) sessionStorage.setItem(closedKey, visit);
+    setEnded(true);
+    setCart([]);
+    setCheckout(false);
+    setTrackOpen(false);
+    setPlaced(null);
+    // Take the table out of this page's address, so this page can't be reused for the table.
+    const url = new URL(window.location.href);
+    url.searchParams.delete("table");
+    window.history.replaceState(null, "", url.pathname + url.search);
+  };
+  // Visit finished → Thank you. Only once the SHOP has confirmed payment (not just
+  // the customer tapping "I've paid"), and the food was served or the bill asked for.
+  const visitDone =
+    tracker.orders.length > 0 &&
+    tracker.orders.every((o) => o.status === "cancelled" || (o.payment_status === "paid" && (o.status === "served" || !!o.bill_requested_at)));
+  useEffect(() => {
+    // Only the page that placed the orders ends (a fresh scan in a new page stays open).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (visitDone && !ended && visit && sessionStorage.getItem(orderedKey) === visit) endVisit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visitDone, visit]);
 
   const visibleItems = items.filter((i) => i.available || preview);
   const cats = useMemo(() => categories.filter((c) => visibleItems.some((i) => i.category_id === c.id)), [categories, visibleItems]);
@@ -177,12 +224,15 @@ export function StoreSite({
         setCart([]);
         return;
       }
-      const res = await placeOrder({ storeId: store.id, tableLabel, customerName: form.name, customerPhone: form.phone, note: form.note, lines: cart });
+      const res = await placeOrder({ storeId: store.id, tableLabel, customerName: form.name, customerPhone: form.phone, note: form.note, lines: cart, visit: visit || undefined });
       if (res.id) tracker.add({ ...tracked, id: res.id, number: res.number });
+      if (visit) sessionStorage.setItem(orderedKey, visit);
       setPlaced(res.number);
       setCart([]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not place order");
+      const msg = e instanceof Error ? e.message : "Could not place order";
+      if (msg === VISIT_ENDED) endVisit();
+      else setError(msg);
     } finally {
       setPlacing(false);
     }
@@ -715,6 +765,33 @@ export function StoreSite({
       </section>
     ),
   };
+
+  // Finished visit: only the Thank you page (no menu, no ordering).
+  if (ended) {
+    return (
+      <div style={style} className="grid min-h-screen place-items-center px-6 py-12 text-center" data-testid="visit-ended">
+        <motion.div initial={{ opacity: 0, y: 20, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 160, damping: 18 }} className="w-full max-w-sm">
+          {d.logo ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={d.logo} alt="" className="mx-auto size-20 rounded-full object-cover shadow-xl" />
+          ) : (
+            <span className="mx-auto grid size-20 place-items-center rounded-full text-3xl font-bold text-white shadow-xl" style={{ background: gradient }}>{store.name[0]}</span>
+          )}
+          <motion.div initial={{ scale: 0 }} animate={{ scale: [0, 1.2, 1] }} transition={{ delay: 0.3, duration: 0.6 }} className="mx-auto -mt-4 grid size-10 place-items-center rounded-full bg-white shadow-lg">
+            <Heart className="size-5 fill-current" style={{ color: d.accent }} />
+          </motion.div>
+          <h1 className={cn("mt-5 text-3xl font-bold", FONT[d.font])}>Thank you!</h1>
+          <p className="mt-2 text-base" style={{ color: t.muted }}>We hope you enjoyed your visit to <b style={{ color: t.text }}>{store.name}</b>. Your bill is settled.</p>
+          <div className="mt-6 rounded-2xl p-4 text-sm" style={{ background: t.surface, boxShadow: `0 0 0 1px ${t.border}` }}>
+            <QrCode className="mx-auto size-7" style={{ color: d.primary }} />
+            <p className="mt-2 font-semibold">Want to order again?</p>
+            <p className="mt-0.5" style={{ color: t.muted }}>Please scan the QR code on your table.</p>
+          </div>
+          <p className="mt-6 text-xs" style={{ color: t.muted }}>You can close this page now.</p>
+        </motion.div>
+      </div>
+    );
+  }
 
   return (
     <div ref={scrollRef} style={style} className={cn("relative", preview ? "h-full overflow-y-auto scrollbar-none" : "min-h-screen")}>

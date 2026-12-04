@@ -183,6 +183,8 @@ export type Order = {
   paid_at: string | null;
   /** When the customer (or staff) asked for the bill. */
   bill_requested_at?: string | null;
+  /** Private id of the customer's phone page (one visit). */
+  visit_id?: string | null;
   created_at: string;
 };
 

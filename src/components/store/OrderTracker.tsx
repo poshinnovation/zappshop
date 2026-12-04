@@ -13,7 +13,9 @@ type Saved = { id: string; number: number; at: number };
 const DAY = 24 * 3600_000;
 const keyFor = (storeId: string) => `zappshop-my-orders-${storeId}`;
 /** An order is finished once it is cancelled, or served AND paid (or the guest said they paid). */
-const isDone = (o: TrackedOrder) => o.status === "cancelled" || ((o.status === "served" || !!o.bill_requested_at) && o.payment_status !== "unpaid");
+// Finished = cancelled, or the SHOP confirmed payment (a customer's "I've paid" alone keeps
+// tracking going until the shop confirms) and the food was served or the bill asked for.
+const isDone = (o: TrackedOrder) => o.status === "cancelled" || ((o.status === "served" || !!o.bill_requested_at) && o.payment_status === "paid");
 const owes = (o: TrackedOrder) => o.status !== "cancelled" && o.payment_status === "unpaid";
 
 function readSaved(storeId: string): Saved[] {
