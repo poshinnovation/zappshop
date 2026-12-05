@@ -38,10 +38,8 @@ export const metadata: Metadata = {
     follow: true,
     googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 },
   },
-  // Paste the code from Google Search Console → "HTML tag" method into this env variable.
-  verification: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
-    ? { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }
-    : undefined,
+  // Google Search Console ownership (HTML tag method; the HTML file in /public also verifies).
+  verification: { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || "WwdvefwPp3S_nSxHhWDAqx5MQmJB6ERsqceKtsnsA4Y" },
   formatDetection: { telephone: false },
 };
 
