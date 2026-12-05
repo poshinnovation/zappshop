@@ -42,6 +42,9 @@ export default function LoginPage() {
         <Field label="Password">
           <Input type="password" required={!IS_DEMO} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
         </Field>
+        <div className="-mt-2 flex justify-end">
+          <Link href="/forgot-password" className="text-sm font-semibold text-zpurple hover:underline" data-testid="forgot-link">Forgot password?</Link>
+        </div>
         <Button type="submit" size="lg" className="w-full" loading={loading}>
           Log in
         </Button>

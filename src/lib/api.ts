@@ -160,10 +160,55 @@ export async function signOut() {
   await supabase().auth.signOut();
 }
 
+/** Email a "set a new password" link that opens /reset-password. */
 export async function sendPasswordReset(email: string) {
   if (IS_DEMO) return;
-  const { error } = await supabase().auth.resetPasswordForEmail(email, { redirectTo: `${location.origin}/login` });
+  const { error } = await supabase().auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: `${location.origin}/reset-password` });
   fail(error);
+}
+
+/**
+ * The reset link was opened: sign in with its one-time code.
+ * Returns null when ready to choose a new password, or a message saying why the link didn't work.
+ */
+export async function startPasswordRecovery(): Promise<string | null> {
+  const q = new URLSearchParams(location.search);
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const bad = q.get("error_description") || hash.get("error_description");
+  if (bad) return /expired|invalid/i.test(bad) ? "This reset link has expired or was already used." : bad;
+  if (IS_DEMO) return null;
+  const sb = supabase();
+  const tokenHash = q.get("token_hash");
+  if (tokenHash) {
+    const { error } = await sb.auth.verifyOtp({ type: "recovery", token_hash: tokenHash });
+    if (error) return "This reset link has expired or was already used.";
+    return null;
+  }
+  const code = q.get("code");
+  if (code) {
+    const { error } = await sb.auth.exchangeCodeForSession(code);
+    // The client may already have used the code by itself: then a session exists.
+    if (error && !(await sb.auth.getSession()).data.session) {
+      return /verifier/i.test(error.message)
+        ? "Open the reset link on the same phone or computer (and the same browser) where you asked for it, or ask for a new link here."
+        : "This reset link has expired or was already used.";
+    }
+    return null;
+  }
+  // Older links put the sign-in in the address after "#": the client reads it by itself.
+  for (let i = 0; i < 10; i++) {
+    if ((await sb.auth.getSession()).data.session) return null;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return "This reset link is not valid. Ask for a new one.";
+}
+
+/** Save the new password (after opening a reset link) and return the signed-in profile. */
+export async function setNewPassword(password: string): Promise<Profile | null> {
+  if (IS_DEMO) return getSession();
+  const { error } = await supabase().auth.updateUser({ password });
+  fail(error);
+  return getSession();
 }
 
 /* ------------------------------------------------------------------ */
