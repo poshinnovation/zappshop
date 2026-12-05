@@ -2,11 +2,11 @@
 export const FAQS: [string, string][] = [
   [
     "How do I make a QR code menu for my restaurant?",
-    "Sign up free on ZappShop, add your categories and dishes with prices and photos, then open QR codes and add your tables. Each table gets its own QR code to print — guests scan it to see your digital menu and order. It takes about 5 minutes.",
+    "Sign up on ZappShop, pick a plan, add your categories and dishes with prices and photos, then open QR codes and add your tables. Each table gets its own QR code to print — guests scan it to see your digital menu and order. It takes about 5 minutes.",
   ],
   [
-    "Is the QR code menu really free?",
-    "Yes. The Free plan includes a QR menu, Quick Bill, your store website, up to 30 menu items and 3 table QR codes. Paid plans start at ₹999/month when you need more items, tables and live order screens.",
+    "How much does ZappShop cost?",
+    "There are two plans. Starter is ₹999/month with your QR menu, store website, 200 menu items, 5 table QR codes, live orders, kitchen screen and Quick Bill. Pro is ₹1,499/month with unlimited menu items and QR codes. Both renew monthly by UPI AutoPay or card and you can cancel anytime.",
   ],
   [
     "Do my customers need to install an app to scan the menu?",
@@ -26,7 +26,7 @@ export const FAQS: [string, string][] = [
   ],
   [
     "Can I get my own website and domain?",
-    "Every store gets a free website like yourstore.zappshop.com with your menu, photos, timings and location. Custom domains are available on the Pro plan.",
+    "Every store gets its own website like yourstore.zappshop.com with your menu, photos, timings and location. Custom domains are available on the Pro plan.",
   ],
   [
     "Is my data safe?",

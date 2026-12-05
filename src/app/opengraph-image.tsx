@@ -23,7 +23,7 @@ export default function OpengraphImage() {
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 28 }}>
           <div style={{ width: 14, height: 14, borderRadius: 99, background: "#f472b6", boxShadow: "0 0 18px #f472b6" }} />
-          Free to start · Made in India · zappshop.com
+          Plans from ₹999/month · Made in India · zappshop.com
         </div>
       </div>
     ),

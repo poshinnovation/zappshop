@@ -198,7 +198,7 @@ function Navbar({ offset = false }: { offset?: boolean }) {
             Log in
           </Link>
           <Link href="/signup" className="rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white shadow-[0_0_24px_rgba(147,51,234,0.55)] transition hover:shadow-[0_0_36px_rgba(168,85,247,0.8)]">
-            Start free
+            Get started
           </Link>
         </div>
         <button className="rounded-lg p-2 text-white md:hidden" onClick={() => setOpen(!open)} aria-label="Menu">
@@ -214,7 +214,7 @@ function Navbar({ offset = false }: { offset?: boolean }) {
           ))}
           <div className="mt-3 grid grid-cols-2 gap-2">
             <Link href="/login" className="rounded-xl border border-white/15 py-2.5 text-center font-semibold text-white">Log in</Link>
-            <Link href="/signup" className="rounded-xl bg-brand py-2.5 text-center font-semibold text-white">Start free</Link>
+            <Link href="/signup" className="rounded-xl bg-brand py-2.5 text-center font-semibold text-white">Get started</Link>
           </div>
         </motion.div>
       )}
@@ -360,12 +360,12 @@ function Hero() {
             </motion.span>
           </p>
           <motion.p initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }} className="mt-6 max-w-xl text-lg leading-relaxed text-white/60">
-            Make a free QR code menu in minutes, take orders straight from tables, create GST bills in one tap and launch your own store website — for restaurants, cafés, hotels, kirana and retail shops.
+            Make a QR code menu in minutes, take orders straight from tables, create GST bills in one tap and launch your own store website — for restaurants, cafés, hotels, kirana and retail shops.
           </motion.p>
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.55 }} className="mt-9 flex flex-wrap gap-3">
             <Magnetic>
               <Link href="/signup" className="group inline-flex items-center gap-2 rounded-2xl bg-brand px-7 py-4 font-semibold text-white shadow-[0_0_30px_rgba(147,51,234,0.6)] transition hover:shadow-[0_0_50px_rgba(168,85,247,0.85)]">
-                Create your store — free <ArrowRight className="size-4 transition group-hover:translate-x-1" />
+                Create your store <ArrowRight className="size-4 transition group-hover:translate-x-1" />
               </Link>
             </Magnetic>
             <Magnetic>
@@ -640,7 +640,7 @@ function HowItWorks() {
   const ref = useRef<HTMLDivElement>(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start start", "end end"] });
   const steps = [
-    { title: "Create your store", text: "Pick your business type, add your logo and you’re live with a free store link.", icon: Store, img: "/images/boutique.jpg" },
+    { title: "Create your store", text: "Pick your business type, add your logo and you’re live with your own store link.", icon: Store, img: "/images/boutique.jpg" },
     { title: "Design your menu", text: "Add items and photos, pick a theme and watch your phone preview update live.", icon: Palette, img: "/images/sweets.jpg" },
     { title: "Print your QR codes", text: "One QR per table or room. Stick it on, and orders start flowing to your dashboard.", icon: QrCode, img: "/images/restaurant.jpg" },
     { title: "Bill & grow", text: "Close bills in one tap, share them on WhatsApp and watch your sales every day.", icon: LayoutDashboard, img: "/images/kirana.jpg" },
@@ -749,8 +749,7 @@ function Stats() {
 /* ------------------------------------------------------------------ */
 
 function Pricing({ offer }: { offer: ReturnType<typeof useOffer> }) {
-  const [yearly, setYearly] = useState(false);
-  const ids = ["free", "starter", "pro"] as const;
+  const ids = ["starter", "pro"] as const;
   const on = offer.active;
   return (
     <section id="pricing" className="relative scroll-mt-24 overflow-hidden bg-night px-6 py-28 text-white">
@@ -758,16 +757,9 @@ function Pricing({ offer }: { offer: ReturnType<typeof useOffer> }) {
       <div className="relative mx-auto max-w-2xl text-center">
         <Reveal><Eyebrow>Pricing</Eyebrow></Reveal>
         <h2 className="mt-6 font-display text-4xl font-bold tracking-tight sm:text-5xl">
-          <SplitWords text="Start free. Upgrade when you grow." highlight={["Upgrade", "grow"]} />
+          <SplitWords text="Two simple plans. Pick yours." highlight={["simple", "plans."]} />
         </h2>
-        <div className="mt-8 inline-flex rounded-2xl border border-white/10 bg-white/[0.04] p-1">
-          {["Monthly", "Yearly (2 months free)"].map((l, i) => (
-            <button key={l} onClick={() => setYearly(i === 1)} className={cn("relative rounded-xl px-4 py-2 text-sm font-semibold transition", (i === 1) === yearly ? "text-white" : "text-white/50")}>
-              {(i === 1) === yearly && <motion.span layoutId="billing-pill" className="absolute inset-0 rounded-xl bg-brand shadow-[0_0_20px_rgba(147,51,234,0.6)]" transition={{ type: "spring", stiffness: 400, damping: 30 }} />}
-              <span className="relative">{l}</span>
-            </button>
-          ))}
-        </div>
+        <p className="mt-5 text-white/60">Every feature you need to run your counter. Renews monthly by UPI AutoPay or card, cancel anytime.</p>
         {on && (
           <Reveal className="mt-10">
             <div className="relative overflow-hidden rounded-3xl border border-zpink/30 bg-gradient-to-br from-zpurple-deep/40 via-night-2 to-zpurple/30 px-5 py-6 shadow-[0_0_40px_-10px_rgba(244,114,182,0.5)]">
@@ -783,11 +775,11 @@ function Pricing({ offer }: { offer: ReturnType<typeof useOffer> }) {
           </Reveal>
         )}
       </div>
-      <div className="relative mx-auto mt-14 grid max-w-5xl gap-6 md:grid-cols-3">
+      <div className="relative mx-auto mt-14 grid max-w-4xl gap-6 md:grid-cols-2">
         {ids.map((id, i) => {
           const p = PLANS[id];
           const featured = id === "starter";
-          const full = yearly ? p.price * 10 : p.price;
+          const full = p.price;
           const discounted = on && p.price > 0;
           const price = discounted ? offerPrice(full) : full;
           return (
@@ -814,11 +806,11 @@ function Pricing({ offer }: { offer: ReturnType<typeof useOffer> }) {
                     <motion.span key={price} initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className={cn("inline-block", discounted && "neon-text")}>
                       ₹{price.toLocaleString("en-IN")}
                     </motion.span>
-                    <span className="ml-1 text-base font-medium text-white/45">/{yearly ? "year" : "month"}</span>
+                    <span className="ml-1 text-base font-medium text-white/45">/month</span>
                   </p>
                   {discounted && (
                     <p className="mt-2 text-sm font-bold text-zpink-soft">
-                      You save ₹{(full - price).toLocaleString("en-IN")} {yearly ? "a year" : "a month"}
+                      You save ₹{(full - price).toLocaleString("en-IN")} a month
                     </p>
                   )}
                   <ul className="mt-8 flex-1 space-y-3">
@@ -832,7 +824,7 @@ function Pricing({ offer }: { offer: ReturnType<typeof useOffer> }) {
                     ))}
                   </ul>
                   <Link href="/signup" className={cn("mt-8 rounded-2xl py-3.5 text-center font-semibold transition hover:-translate-y-0.5", featured ? "bg-brand shadow-[0_0_24px_rgba(147,51,234,0.6)]" : "border border-white/15 bg-white/[0.04] hover:border-zpurple-soft/40")}>
-                    {id === "free" ? "Start free" : discounted ? `Get ${OFFER.percent}% off ${p.name}` : `Choose ${p.name}`}
+                    {discounted ? `Get ${OFFER.percent}% off ${p.name}` : `Choose ${p.name}`}
                   </Link>
                 </div>
               </TiltCard>
@@ -855,7 +847,7 @@ function Pricing({ offer }: { offer: ReturnType<typeof useOffer> }) {
 function SeoContent() {
   const blocks = [
     {
-      h: "Free QR code menu for restaurants & cafés",
+      h: "QR code menu for restaurants & cafés",
       p: "Replace printed menu cards with a digital menu card your guests open by scanning a QR code. Update prices, mark dishes sold out and add photos any time — the QR code never changes. Guests can scan and order from the table, and orders reach your kitchen instantly.",
     },
     {
@@ -872,7 +864,7 @@ function SeoContent() {
     },
   ];
   const steps = [
-    "Sign up free and choose your business type.",
+    "Sign up, choose your business type and pick a plan.",
     "Add categories, items, prices and photos.",
     "Pick a theme for your digital menu and store website.",
     "Add your tables or rooms and print the QR codes.",
@@ -970,7 +962,7 @@ function CTA() {
             <h2 className="mx-auto mt-6 max-w-2xl font-display text-4xl font-bold tracking-tight sm:text-6xl">
               Your shop, online in <span className="neon-pink">5 minutes.</span>
             </h2>
-            <p className="mx-auto mt-4 max-w-lg text-lg text-white/70">Free forever plan. No credit card. Cancel anytime.</p>
+            <p className="mx-auto mt-4 max-w-lg text-lg text-white/70">Plans from ₹999/month. UPI AutoPay or card. Cancel anytime.</p>
             <Magnetic className="mt-10">
               <Link href="/signup" className="inline-flex items-center gap-2 rounded-2xl bg-white px-8 py-4 font-bold text-zpurple shadow-[0_0_40px_rgba(216,180,254,0.6)] transition hover:shadow-[0_0_60px_rgba(216,180,254,0.9)]">
                 Create my store <ArrowRight className="size-5" />

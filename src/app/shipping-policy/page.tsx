@@ -14,7 +14,7 @@ export default function ShippingPolicy() {
       <h2>1. How you receive the service</h2>
       <ul>
         <li>Everything is delivered online through your account at zappshop.com. There are no shipping charges.</li>
-        <li>The Free plan is available immediately after you sign up.</li>
+        <li>Your plan is active immediately after a successful payment.</li>
         <li>Paid plans (Starter and Pro) are activated on your account as soon as your payment is confirmed, normally within a few minutes and at most within 24 hours.</li>
         <li>Your plan and its renewal date are shown under Settings in your dashboard. A payment receipt is sent to your registered email.</li>
       </ul>

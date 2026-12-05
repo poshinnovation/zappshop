@@ -33,7 +33,7 @@ export default function Terms() {
       <h2>3. Plans, prices and payment</h2>
       <ul>
         <li>
-          Plans: {PLANS.free.name} (₹0), {PLANS.starter.name} (₹{PLANS.starter.price.toLocaleString("en-IN")} per month) and {PLANS.pro.name} (₹
+          Plans: {PLANS.starter.name} (₹{PLANS.starter.price.toLocaleString("en-IN")} per month) and {PLANS.pro.name} (₹
           {PLANS.pro.price.toLocaleString("en-IN")} per month). Current prices and any limited-time offers are shown on our{" "}
           <Link href="/#pricing">pricing section</Link>. Prices are in Indian Rupees; applicable taxes are added where required by law.
         </li>
@@ -42,7 +42,7 @@ export default function Terms() {
           If you turn on autopay (UPI AutoPay or card), your plan is charged every month until you turn it off in Settings or in your UPI app. You get a notice
           before each charge. Turning it off stops future charges; your plan stays on until the end of the period already paid.
         </li>
-        <li>If a payment fails or a plan is not renewed, your store moves to the Free plan limits. Your data is kept.</li>
+        <li>A paid plan is needed to use the dashboard and take orders. If a payment fails or a plan is not renewed, your store is paused until you renew. Your data is kept.</li>
         <li>We may change prices with at least 15 days’ notice by email or in your dashboard. Changes apply from your next billing period.</li>
         <li>Refunds and cancellations are covered by our <Link href="/refund-policy">Refund &amp; Cancellation Policy</Link>.</li>
       </ul>
@@ -81,7 +81,7 @@ export default function Terms() {
 
       <h2>8. Ending your account</h2>
       <p>
-        You can stop using {BUSINESS.brand} at any time. We may close accounts that break these terms or stay unused for over 12 months on the Free plan,
+        You can stop using {BUSINESS.brand} at any time. We may close accounts that break these terms or stay without an active plan for over 12 months,
         after giving notice. You can ask us to export or delete your data; see our <Link href="/privacy">Privacy Policy</Link>.
       </p>
 

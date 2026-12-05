@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { OrderAlerts } from "@/components/portal/OrderAlerts";
+import { Paywall } from "@/components/portal/Paywall";
 import { Shell, type NavItem } from "@/components/portal/Shell";
 import { StoreContext } from "@/components/portal/StoreContext";
 import { Badge, Button, Card, errMsg, Field, Input, Logo, Spinner, toast } from "@/components/ui";
@@ -96,6 +97,8 @@ export function DashboardGate({ children }: { children: ReactNode }) {
 
   const impersonating = me.role === "super_admin";
   const plan = PLANS[activePlan(store)];
+  // No active plan (new sign-up or plan ended): pay first. Super admins viewing a store can still look around.
+  if (activePlan(store) === "free" && !impersonating) return <Paywall me={me} store={store} onChanged={refreshStore} />;
 
   return (
     <StoreContext.Provider value={{ me, store, refreshStore }}>

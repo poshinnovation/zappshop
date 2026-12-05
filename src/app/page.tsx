@@ -32,12 +32,12 @@ function jsonLd() {
       applicationSubCategory: "Restaurant & retail point of sale",
       operatingSystem: "Web, Android, iOS",
       image: `${SITE.url}/opengraph-image`,
-      offers: (["free", "starter", "pro"] as const).map((id) => ({
+      offers: (["starter", "pro"] as const).map((id) => ({
         "@type": "Offer",
         name: `${PLANS[id].name} plan`,
         price: PLANS[id].price,
         priceCurrency: "INR",
-        category: id === "free" ? "free" : "subscription",
+        category: "subscription",
       })),
       featureList: [
         "QR code menu",

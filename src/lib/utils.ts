@@ -54,26 +54,27 @@ export const PLANS: Record<
   PlanId,
   { name: string; price: number; items: number; tables: number; features: string[] }
 > = {
+  /** No paid plan (new store, or plan ended): the dashboard is locked until a plan is bought. */
   free: {
-    name: "Free",
+    name: "No plan",
     price: 0,
-    items: 30,
-    tables: 3,
-    features: ["Quick Bill", "30 menu items", "3 QR codes", "Store website"],
+    items: 0,
+    tables: 0,
+    features: [],
   },
   starter: {
     name: "Starter",
     price: 999,
     items: 200,
     tables: 5,
-    features: ["Everything in Free", "200 menu items", "5 QR codes", "Live order screen", "WhatsApp bills"],
+    features: ["QR menu & store website", "200 menu items", "5 QR codes", "Live orders & kitchen screen", "Quick Bill + WhatsApp bills"],
   },
   pro: {
     name: "Pro",
     price: 1499,
     items: Infinity,
     tables: Infinity,
-    features: ["Everything in Starter", "Unlimited QR codes", "Unlimited menu items", "Staff accounts", "Advanced reports", "Custom domain"],
+    features: ["Everything in Starter", "Unlimited QR codes", "Unlimited menu items", "Staff accounts (coming soon)", "Advanced reports (coming soon)", "Custom domain (coming soon)"],
   },
 };
 

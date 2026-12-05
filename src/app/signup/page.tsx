@@ -32,7 +32,7 @@ export default function SignupPage() {
   }
 
   return (
-    <AuthLayout title="Create your store" subtitle="Free forever plan. Ready in under 5 minutes.">
+    <AuthLayout title="Create your store" subtitle="Pick a plan after sign-up. Ready in under 5 minutes.">
       <form
         className="space-y-4"
         onSubmit={async (e) => {

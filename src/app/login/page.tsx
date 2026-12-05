@@ -49,7 +49,7 @@ export default function LoginPage() {
       <p className="mt-6 text-center text-sm text-ink/55">
         New here?{" "}
         <Link href="/signup" className="font-semibold text-zpurple hover:underline">
-          Create a free store
+          Create your store
         </Link>
       </p>
 

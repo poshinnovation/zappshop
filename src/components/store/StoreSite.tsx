@@ -5,7 +5,7 @@ import { BellRing, CheckCircle2, ChefHat, ChevronDown, QrCode, Heart, ChevronLef
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { placeOrder, VISIT_ENDED } from "@/lib/api";
 import type { Category, Item, Line, SectionId, Store, ThemeId, Variant } from "@/lib/types";
-import { cn, inr, lineFor, lineKey, spotFor, totals, uid, variantsOf } from "@/lib/utils";
+import { activePlan, cn, inr, lineFor, lineKey, spotFor, totals, uid, variantsOf } from "@/lib/utils";
 import { itemEmoji } from "./emoji";
 import { itemPhoto } from "./photos";
 import { lookOf, MenuItemCard } from "./MenuItemCard";
@@ -187,7 +187,8 @@ export function StoreSite({
 
   const count = cart.reduce((s, l) => s + l.qty, 0);
   const sum = totals(cart, store.tax_rate);
-  const canOrder = store.status === "active";
+  // Orders only while the store is active and has a paid plan.
+  const canOrder = store.status === "active" && (demo || activePlan(store) !== "free");
 
   /** Add or remove one of an item (in a given size, if it has sizes). */
   function addToCart(it: Item, delta: number, v?: Variant | null) {

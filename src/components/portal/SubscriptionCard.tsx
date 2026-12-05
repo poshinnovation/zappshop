@@ -81,9 +81,9 @@ export function SubscriptionCard({ store, ownerName, onChanged }: { store: Store
       >
         {current === "free" ? (
           <>
-            <p className="font-bold">{expired ? `Your ${PLANS[store.plan].name} plan has ended` : "You’re on the Free plan"}</p>
+            <p className="font-bold">{expired ? `Your ${PLANS[store.plan].name} plan has ended` : "No plan yet"}</p>
             <p className="mt-0.5 text-sm text-ink/55">
-              {expired ? "Choose a plan below to get your features back." : `Up to ${PLANS.free.items} menu items and ${PLANS.free.tables} QR tables. Upgrade for live orders, more items and tables.`}
+              {expired ? "Renew below to open your dashboard and take orders again." : "Choose Starter or Pro below to start using ZappShop."}
             </p>
           </>
         ) : (

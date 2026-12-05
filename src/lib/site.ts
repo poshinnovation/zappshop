@@ -2,10 +2,10 @@
 export const SITE = {
   name: "ZappShop",
   url: (process.env.NEXT_PUBLIC_SITE_URL || "https://zappshop.com").replace(/\/$/, ""),
-  title: "ZappShop — Free QR Code Menu, Ordering & Billing Software for Restaurants and Shops in India",
+  title: "ZappShop — QR Code Menu, Ordering & Billing Software for Restaurants and Shops in India",
   shortTitle: "QR Menu, Ordering & Billing Software",
   description:
-    "Create a free QR code menu, take table orders, make GST bills in seconds and launch your own store website. One app for restaurants, cafés, hotels, kirana, retail and salons across India.",
+    "Create a QR code menu, take table orders, make GST bills in seconds and launch your own store website. One app for restaurants, cafés, hotels, kirana, retail and salons across India.",
   locale: "en_IN",
   twitter: "@zappshop",
   email: "hello@zappshop.com",
@@ -36,8 +36,8 @@ export const KEYWORDS = [
   "POS software India",
   "store website builder",
   // Long-tail
-  "free QR code menu for restaurant India",
-  "billing software for small shop free",
+  "QR code menu for restaurant India",
+  "billing software for small shop",
   "how to make QR code menu for restaurant",
   "digital menu card for cafe",
   "salon billing software",
