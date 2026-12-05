@@ -26,6 +26,8 @@ export function SubscriptionCard({ store, ownerName, onChanged }: { store: Store
   const autoFailed = !!autopay && (autopay.status === "halted" || autopay.status === "pending");
   const expired = store.plan !== "free" && current === "free";
   const left = daysLeft(store.plan_expires_at);
+  // Given by ZappShop with no end date (super admin): nothing to pay or renew.
+  const lifetime = current !== "free" && !store.plan_expires_at && !autoOn;
 
   async function start(plan: PlanId) {
     if (autoOn && autopay && autopay.plan !== plan) {
@@ -90,7 +92,11 @@ export function SubscriptionCard({ store, ownerName, onChanged }: { store: Store
           <>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-display text-xl font-bold">{PLANS[current].name}</p>
-              {autoOn ? (
+              {lifetime ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700" data-testid="plan-lifetime">
+                  Never ends
+                </span>
+              ) : autoOn ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700" data-testid="autopay-on">
                   <RefreshCw className="size-3" /> Autopay on
                 </span>
@@ -112,7 +118,9 @@ export function SubscriptionCard({ store, ownerName, onChanged }: { store: Store
                 )}
               </p>
             )}
-            {autoOn ? (
+            {lifetime ? (
+              <p className="mt-1 text-sm text-ink/60">Given to you by ZappShop. Nothing to pay.</p>
+            ) : autoOn ? (
               <button onClick={cancel} disabled={busy !== null} className="mt-3 text-xs font-semibold text-ink/50 underline-offset-2 hover:text-red-600 hover:underline disabled:opacity-50" data-testid="cancel-autopay">
                 {busy === "cancel" ? "Cancelling…" : "Cancel autopay"}
               </button>

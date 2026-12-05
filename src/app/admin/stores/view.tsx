@@ -7,7 +7,8 @@ import { Badge, Button, Card, errMsg, Input, Modal, PageHeader, Select, Spinner,
 import { adminListProfiles, adminListStores, setImpersonation, updateStore } from "@/lib/api";
 import { useAsync } from "@/lib/hooks";
 import type { PlanId, Store } from "@/lib/types";
-import { BUSINESS_TYPES, PLANS } from "@/lib/utils";
+import { PlanGrant } from "./plan-grant";
+import { activePlan, BUSINESS_TYPES, PLANS } from "@/lib/utils";
 
 export default function AdminStores() {
   const router = useRouter();
@@ -71,7 +72,7 @@ export default function AdminStores() {
                   <td className="py-3 text-ink/60">{owner(s.owner_id)?.email ?? "—"}</td>
                   <td className="py-3">{BUSINESS_TYPES.find((b) => b.id === s.business_type)?.emoji} <span className="text-ink/60">{s.business_type}</span></td>
                   <td className="py-3"><Badge tone={s.plan === "pro" ? "purple" : s.plan === "starter" ? "pink" : "gray"}>{PLANS[s.plan].name}</Badge></td>
-                  <td className="py-3 text-ink/60">{s.plan_expires_at ? new Date(s.plan_expires_at).toLocaleDateString("en-IN", { dateStyle: "medium" }) : "—"}</td>
+                  <td className="py-3 text-ink/60">{s.plan === "free" ? "—" : !s.plan_expires_at ? <span className="font-semibold text-emerald-600">Never ends</span> : activePlan(s) === "free" ? <span className="font-semibold text-red-600">Ended {new Date(s.plan_expires_at).toLocaleDateString("en-IN", { dateStyle: "medium" })}</span> : new Date(s.plan_expires_at).toLocaleDateString("en-IN", { dateStyle: "medium" })}</td>
                   <td className="py-3">{s.status === "active" ? <Badge tone="green">Active</Badge> : <Badge tone="red">Suspended</Badge>}</td>
                   <td className="py-3">
                     <div className="flex justify-end gap-1">
@@ -101,45 +102,7 @@ export default function AdminStores() {
       <Modal open={!!edit} onClose={() => setEdit(null)} title={edit ? `Manage ${edit.name}` : ""}>
         {edit && (
           <div className="space-y-5">
-            <div>
-              <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink/50">Plan</p>
-              <div className="grid grid-cols-3 gap-2">
-                {(Object.keys(PLANS) as PlanId[]).map((p) => (
-                  <button
-                    key={p}
-                    onClick={async () => {
-                      const expires = p === "free" ? null : new Date(Math.max(Date.now(), edit.plan_expires_at ? new Date(edit.plan_expires_at).getTime() : 0) + 30 * 86400000).toISOString();
-                      await patch(edit, { plan: p, plan_expires_at: expires }, `Moved to ${PLANS[p].name}`);
-                      setEdit({ ...edit, plan: p, plan_expires_at: expires });
-                    }}
-                    className={`rounded-xl border p-3 text-sm font-bold ${edit.plan === p ? "border-zpurple bg-zpink-50 text-zpurple" : "border-ink/10 hover:border-zpurple/40"}`}
-                  >
-                    {PLANS[p].name}
-                    <span className="block text-xs font-medium text-ink/45">₹{PLANS[p].price}/mo</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-            {edit.plan !== "free" && (
-              <div className="flex items-center justify-between rounded-2xl bg-mist p-4">
-                <div>
-                  <p className="text-sm font-semibold">Renews on</p>
-                  <p className="text-sm text-ink/55">{edit.plan_expires_at ? new Date(edit.plan_expires_at).toLocaleDateString("en-IN", { dateStyle: "long" }) : "—"}</p>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={async () => {
-                    const base = edit.plan_expires_at ? new Date(edit.plan_expires_at).getTime() : Date.now();
-                    const expires = new Date(Math.max(base, Date.now()) + 30 * 86400000).toISOString();
-                    await patch(edit, { plan_expires_at: expires }, "Extended by 30 days");
-                    setEdit({ ...edit, plan_expires_at: expires });
-                  }}
-                >
-                  +30 days
-                </Button>
-              </div>
-            )}
+            <PlanGrant store={edit} onSave={async (p, msg) => { await patch(edit, p, msg); setEdit({ ...edit, ...p }); }} />
             <div className="flex items-center justify-between rounded-2xl border border-ink/10 p-4">
               <div>
                 <p className="text-sm font-semibold">Store status</p>
