@@ -1,9 +1,10 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BellOff, ChefHat, CheckCheck, Download, Flame, Loader2, LogOut, Share, SquarePlus, Wallet, X } from "lucide-react";
+import { Bell, BellOff, ChefHat, CheckCheck, Flame, Loader2, LogOut, Wallet, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { AlertsGate, InstallBanner, InstallButton, useAlertState } from "@/components/KitchenApp";
 import { TableBills, openBills } from "@/components/TableBills";
 import { Logo, Spinner } from "@/components/ui";
 import { getKitchenSession, getPublicStore, kitchenLogin, kitchenLogout, kitchenOrders, kitchenSetStatus, saveKitchenPushSub, settleOrders, subscribe } from "@/lib/api";
@@ -55,6 +56,7 @@ function Login({ onIn }: { onIn: (k: KitchenSession) => void }) {
   return (
     <main className="grid min-h-screen place-items-center bg-night p-6 text-white">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(147,51,234,.35),transparent_60%)]" />
+      <div className="fixed right-4 top-4 z-10" style={{ top: "max(1rem, env(safe-area-inset-top))" }}><InstallButton /></div>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -112,13 +114,9 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
   const [askClose, setAskClose] = useState<null | "leave" | "logout">(null);
   const leaving = useRef(false);
   const router = useRouter();
-  // Install as an app (Android/Chrome gives us a prompt; iPhone uses Share → Add to Home Screen)
-  const [installEvt, setInstallEvt] = useState<{ prompt: () => Promise<void> } | null>(null);
-  const [standalone, setStandalone] = useState(false);
-  // iPhone/iPad: Apple has no install button, so we show the Share → Add to Home Screen steps.
-  const [ios, setIos] = useState(false);
-  const [iosHelp, setIosHelp] = useState(false);
   const [pushOn, setPushOn] = useState(false);
+  // Order alerts (notifications): asked every time the kitchen opens until allowed.
+  const [alerts, recheckAlerts] = useAlertState();
 
   useEffect(() => {
     getPublicStore(k.slug).then((p) => setShop(p?.store ?? null)).catch(() => {});
@@ -182,7 +180,7 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
     };
   }, [k, load]);
 
-  // Keep the kitchen open: ask before Back / closing the tab, and set up "Install app".
+  // Keep the kitchen open: ask before Back / closing the tab.
   useEffect(() => {
     // Closing the tab or browser: the browser shows its own "Leave site?" question.
     const onUnload = (e: BeforeUnloadEvent) => {
@@ -199,26 +197,16 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
       setAskClose("leave");
     };
     window.addEventListener("popstate", onBack);
-    // Install as an app
-    const onPrompt = (e: Event) => {
-      e.preventDefault();
-      setInstallEvt(e as unknown as { prompt: () => Promise<void> });
-    };
-    window.addEventListener("beforeinstallprompt", onPrompt);
-    // Running as the installed app?
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setStandalone(window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone === true);
-    setIos(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
-    navigator.serviceWorker?.register("/kitchen-sw.js", { scope: "/kitchen" }).catch(() => {});
+
     // Already allowed before: make sure this device is still saved for alerts.
     if (pushSupported() && Notification.permission === "granted") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setPushOn(true);
       getPushSub("/kitchen", false).then((s) => s && saveKitchenPushSub(k, s)).catch(() => {});
     }
     return () => {
       window.removeEventListener("beforeunload", onUnload);
       window.removeEventListener("popstate", onBack);
-      window.removeEventListener("beforeinstallprompt", onPrompt);
     };
   }, [k]);
 
@@ -281,25 +269,33 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
 
   return (
     <main className="min-h-screen bg-night text-white">
-      {!ready && !started && (
-        <button
-          onClick={() => {
+      <AlertsGate
+        state={alerts}
+        needsTap={!ready && !started}
+        onRecheck={recheckAlerts}
+        onAllow={async () => {
+          unlockSound().then(() => playSound("order"));
+          try {
+            const sub = await getPushSub("/kitchen");
+            if (sub) await saveKitchenPushSub(k, sub);
+          } catch {
+            /* permission prompt failed: the gate stays and explains */
+          }
+          recheckAlerts();
+          if (pushSupported() && Notification.permission === "granted") {
+            setPushOn(true);
             setStarted(true);
-            unlockSound().then(() => playSound("order"));
-            // Push alerts: reach this device even when the app is closed (iPhone: installed app only).
-            getPushSub("/kitchen").then((s) => s && saveKitchenPushSub(k, s)).then(() => setPushOn(pushSupported() && Notification.permission === "granted")).catch(() => {});
-          }}
-          className="fixed inset-0 z-50 grid place-items-center bg-night/95 p-6 text-center backdrop-blur"
-        >
-          <span>
-            <motion.span animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.6 }} className="neon-box mx-auto grid size-24 place-items-center rounded-full bg-brand">
-              <Bell className="size-11" />
-            </motion.span>
-            <span className="mt-6 block font-display text-3xl font-bold">Tap to start the kitchen screen</span>
-            <span className="mt-2 block text-white/60">This turns on the order bell and pop-up alerts. Keep this screen open.</span>
-          </span>
-        </button>
-      )}
+          }
+        }}
+        onStart={() => {
+          setStarted(true);
+          unlockSound().then(() => playSound("order"));
+          if (pushSupported() && Notification.permission === "granted") {
+            setPushOn(true);
+            getPushSub("/kitchen", false).then((s) => s && saveKitchenPushSub(k, s)).catch(() => {});
+          }
+        }}
+      />
 
       <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-white/10 bg-night/85 px-4 py-3 backdrop-blur sm:px-6" style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}>
         <div className="flex min-w-0 items-center gap-3">
@@ -316,20 +312,12 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
           <button onClick={toggleSound} className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold ring-1", !ready ? "animate-pulse bg-amber-400/15 text-amber-200 ring-amber-300/40" : muted ? "bg-white/5 text-white/50 ring-white/10" : "bg-emerald-500/15 text-emerald-300 ring-emerald-400/30")}>
             {muted || !ready ? <BellOff className="size-4" /> : <Bell className="size-4" />} {!ready ? "Tap for sound" : muted ? "Sound off" : "Sound on"}
           </button>
-          {!standalone && !installEvt && ios && (
-            <button onClick={() => setIosHelp(true)} className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-2 text-xs font-bold" data-testid="install-ios">
-              <Download className="size-4" /> <span className="hidden sm:inline">Install app</span>
-            </button>
-          )}
-          {!standalone && installEvt && (
-            <button onClick={() => installEvt.prompt().then(() => setInstallEvt(null))} className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3 py-2 text-xs font-bold" data-testid="install-app">
-              <Download className="size-4" /> <span className="hidden sm:inline">Install app</span>
-            </button>
-          )}
+          <InstallButton className="hidden sm:inline-flex" />
           <button onClick={() => setAskClose("logout")} title="Log out" className="rounded-full p-2 text-white/60 ring-1 ring-white/10 hover:bg-white/10" data-testid="kitchen-logout"><LogOut className="size-4" /></button>
         </div>
       </header>
 
+      <InstallBanner />
       {newCount > 0 && <div className="animate-pulse bg-gradient-to-r from-zpurple-deep via-zpurple to-zpink py-2 text-center text-sm font-bold">🔔 {newCount} new order{newCount > 1 ? "s" : ""} waiting. Tap “Start cooking”.</div>}
 
       {orders === null ? (
@@ -435,24 +423,6 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
         </nav>
       )}
 
-      {/* iPhone: how to add the kitchen to the Home Screen */}
-      <AnimatePresence>
-        {iosHelp && (
-          <motion.div className="fixed inset-0 z-[60] grid place-items-end bg-black/60 p-4 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIosHelp(false)}>
-            <motion.div initial={{ y: 40 }} animate={{ y: 0 }} exit={{ y: 40 }} onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-3xl bg-night-2 p-6 ring-1 ring-white/10" data-testid="ios-help">
-              <p className="font-display text-xl font-bold">Install on iPhone</p>
-              <p className="mt-1 text-sm text-white/60">Open this page in <b className="text-white">Safari</b>, then:</p>
-              <ol className="mt-4 space-y-3 text-sm">
-                <li className="flex items-center gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-xl bg-white/10"><Share className="size-4" /></span><span>Tap the <b>Share</b> button (square with an arrow) at the bottom of Safari.</span></li>
-                <li className="flex items-center gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-xl bg-white/10"><SquarePlus className="size-4" /></span><span>Scroll down and tap <b>Add to Home Screen</b>.</span></li>
-                <li className="flex items-center gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-xl bg-brand"><ChefHat className="size-4" /></span><span>Tap <b>Add</b>, then open <b>Kitchen</b> from your Home Screen.</span></li>
-              </ol>
-              <p className="mt-4 rounded-xl bg-white/5 p-3 text-xs text-white/60">Then open <b className="text-white">Kitchen</b> from the Home Screen, tap <b className="text-white">Tap to start</b> and choose <b className="text-white">Allow</b> for notifications. New orders and bill requests will then pop up with a sound even when the app is closed (iPhone with iOS 16.4 or newer).</p>
-              <button onClick={() => setIosHelp(false)} className="mt-4 w-full rounded-2xl bg-gradient-to-r from-zpink to-zpurple py-3 font-bold">Got it</button>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* "Close the kitchen?" */}
       <AnimatePresence>

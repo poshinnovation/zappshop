@@ -13,8 +13,10 @@ export function GET() {
       background_color: "#0b0716",
       theme_color: "#0b0716",
       icons: [
-        { src: "/apple-icon", sizes: "180x180", type: "image/png", purpose: "any" },
-        { src: "/icon", sizes: "64x64", type: "image/png" },
+        { src: "/kitchen/app-icon/192", sizes: "192x192", type: "image/png", purpose: "any" },
+        { src: "/kitchen/app-icon/512", sizes: "512x512", type: "image/png", purpose: "any" },
+        { src: "/kitchen/app-icon/512", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        { src: "/apple-icon", sizes: "180x180", type: "image/png" },
       ],
     },
     { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "public, max-age=3600" } },
