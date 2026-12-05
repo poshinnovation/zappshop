@@ -17,7 +17,7 @@ export async function POST(req: Request) {
     if (!["cancelled", "completed", "expired"].includes(info.sub.status)) {
       await razorpay(`/subscriptions/${encodeURIComponent(row.subscription_id)}/cancel`, { method: "POST", body: { cancel_at_cycle_end: 0 } });
     }
-    await recordSubscription(storeId, row.subscription_id, info.plan, info.amount, "cancelled");
+    await recordSubscription(storeId, row.subscription_id, info.plan, info.period, info.amount, "cancelled");
     return json({ ok: true });
   } catch (e) {
     return fail(e);

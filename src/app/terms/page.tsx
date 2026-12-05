@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ContactBlock, LegalPage } from "@/components/LegalPage";
 import { BUSINESS } from "@/lib/legal";
-import { PLANS } from "@/lib/utils";
+import { PLANS, inr, PLAN_PRICES } from "@/lib/utils";
 
 export const metadata: Metadata = {
   title: "Terms & Conditions",
@@ -33,13 +33,13 @@ export default function Terms() {
       <h2>3. Plans, prices and payment</h2>
       <ul>
         <li>
-          Plans: {PLANS.starter.name} (₹{PLANS.starter.price.toLocaleString("en-IN")} per month) and {PLANS.pro.name} (₹
-          {PLANS.pro.price.toLocaleString("en-IN")} per month). Current prices and any limited-time offers are shown on our{" "}
+          Plans: {PLANS.starter.name} ({inr(PLAN_PRICES.starter.monthly)} per month, {inr(PLAN_PRICES.starter.half)} per 6 months or {inr(PLAN_PRICES.starter.yearly)} per year) and{" "}
+          {PLANS.pro.name} ({inr(PLAN_PRICES.pro.monthly)} per month, {inr(PLAN_PRICES.pro.half)} per 6 months or {inr(PLAN_PRICES.pro.yearly)} per year). Current prices and any limited-time offers are shown on our{" "}
           <Link href="/#pricing">pricing section</Link>. Prices are in Indian Rupees; applicable taxes are added where required by law.
         </li>
         <li>Paid plans are charged in advance for each billing period. Payments are processed securely by Razorpay; we never see or store your full card or bank details.</li>
         <li>
-          If you turn on autopay (UPI AutoPay or card), your plan is charged every month until you turn it off in Settings or in your UPI app. You get a notice
+          If you turn on autopay (UPI AutoPay or card), your plan is charged at the start of every billing period (monthly, every 6 months or yearly, as you chose) until you turn it off in Settings or in your UPI app. You get a notice
           before each charge. Turning it off stops future charges; your plan stays on until the end of the period already paid.
         </li>
         <li>A paid plan is needed to use the dashboard and take orders. If a payment fails or a plan is not renewed, your store is paused until you renew. Your data is kept.</li>

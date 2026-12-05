@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { OFFER_END as END } from "./offer-config";
 
 // The offer itself is set in offer-config.ts.
-export { OFFER, offerPrice, chargeFor } from "./offer-config";
+export { OFFER, offerPrice, chargeFor, offerApplies, firstPayment } from "./offer-config";
 
 export type Countdown = { d: number; h: number; m: number; s: number };
 

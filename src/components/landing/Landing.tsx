@@ -37,7 +37,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Logo } from "@/components/ui";
-import { cn, PLANS } from "@/lib/utils";
+import { cn, PERIOD_IDS, PERIODS, periodSaving, planPrice, PLANS, type Period } from "@/lib/utils";
 import { OFFER, offerPrice, useOffer } from "@/lib/offer";
 import { LEGAL_PAGES } from "@/lib/legal";
 import { FAQS } from "./content";
@@ -750,7 +750,8 @@ function Stats() {
 
 function Pricing({ offer }: { offer: ReturnType<typeof useOffer> }) {
   const ids = ["starter", "pro"] as const;
-  const on = offer.active;
+  const [period, setPeriod] = useState<Period>("monthly");
+  const on = offer.active && period === "monthly";
   return (
     <section id="pricing" className="relative scroll-mt-24 overflow-hidden bg-night px-6 py-28 text-white">
       <div className="absolute inset-x-0 top-24 mx-auto h-96 max-w-4xl rounded-full bg-zpurple/25 blur-[140px]" />
@@ -759,17 +760,29 @@ function Pricing({ offer }: { offer: ReturnType<typeof useOffer> }) {
         <h2 className="mt-6 font-display text-4xl font-bold tracking-tight sm:text-5xl">
           <SplitWords text="Two simple plans. Pick yours." highlight={["simple", "plans."]} />
         </h2>
-        <p className="mt-5 text-white/60">Every feature you need to run your counter. Renews monthly by UPI AutoPay or card, cancel anytime.</p>
-        {on && (
+        <p className="mt-5 text-white/60">Pay monthly, every 6 months or yearly. Renews automatically by UPI AutoPay or card, cancel anytime.</p>
+        <div className="mt-8 inline-flex rounded-2xl border border-white/10 bg-white/[0.04] p-1" data-testid="landing-periods">
+          {PERIOD_IDS.map((p) => {
+            const best = Math.max(periodSaving("starter", p).percent, periodSaving("pro", p).percent);
+            return (
+              <button key={p} onClick={() => setPeriod(p)} className={cn("relative rounded-xl px-3 py-2 text-sm font-semibold transition sm:px-5", period === p ? "text-white" : "text-white/50")} data-testid={`landing-period-${p}`}>
+                {period === p && <motion.span layoutId="billing-pill" className="absolute inset-0 rounded-xl bg-brand shadow-[0_0_20px_rgba(147,51,234,0.6)]" transition={{ type: "spring", stiffness: 400, damping: 30 }} />}
+                <span className="relative">{PERIODS[p].label}</span>
+                {best > 0 && <span className="relative ml-1.5 rounded-full bg-emerald-400/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">-{best}%</span>}
+              </button>
+            );
+          })}
+        </div>
+        {offer.active && (
           <Reveal className="mt-10">
             <div className="relative overflow-hidden rounded-3xl border border-zpink/30 bg-gradient-to-br from-zpurple-deep/40 via-night-2 to-zpurple/30 px-5 py-6 shadow-[0_0_40px_-10px_rgba(244,114,182,0.5)]">
               <p className="flex items-center justify-center gap-2 text-sm font-semibold uppercase tracking-[0.2em] text-zpurple-soft">
                 <Flame className="size-4 fill-zpink text-zpink" /> {OFFER.label}
               </p>
               <p className="mt-2 font-display text-4xl font-extrabold sm:text-5xl">
-                <span className="neon-pink">{OFFER.percent}% OFF</span> <span className="text-white">all paid plans</span>
+                <span className="neon-pink">{OFFER.percent}% OFF</span> <span className="text-white">your first month</span>
               </p>
-              <p className="mb-5 mt-2 text-sm text-white/60">Offer ends 8 December, 11:59 PM IST. Prices go back to normal after that.</p>
+              <p className="mb-5 mt-2 text-sm text-white/60">On monthly plans. Offer ends 8 December, 11:59 PM IST.</p>
               <BoxTimer left={offer.left} />
             </div>
           </Reveal>
@@ -779,9 +792,9 @@ function Pricing({ offer }: { offer: ReturnType<typeof useOffer> }) {
         {ids.map((id, i) => {
           const p = PLANS[id];
           const featured = id === "starter";
-          const full = p.price;
-          const discounted = on && p.price > 0;
-          const price = discounted ? offerPrice(full) : full;
+          const full = planPrice(id, period);
+          const save = periodSaving(id, period);
+          const price = on ? offerPrice(full) : full;
           return (
             <Reveal key={id} delay={i * 0.1}>
               <TiltCard className={cn("h-full rounded-[2rem]", featured && "neon-border")}>
@@ -789,30 +802,32 @@ function Pricing({ offer }: { offer: ReturnType<typeof useOffer> }) {
                   <div className="flex items-center justify-between">
                     <h3 className="font-display text-xl font-bold">{p.name}</h3>
                     <div className="flex gap-1.5">
-                      {discounted && (
-                        <motion.span animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.8 }} className="rounded-full bg-zpink px-2.5 py-1 text-xs font-extrabold text-night shadow-[0_0_16px_rgba(244,114,182,0.8)]">
-                          {OFFER.percent}% OFF
+                      {(on || save.percent > 0) && (
+                        <motion.span animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.8 }} className={cn("rounded-full px-2.5 py-1 text-xs font-extrabold text-night", on ? "bg-zpink shadow-[0_0_16px_rgba(244,114,182,0.8)]" : "bg-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.6)]")}>
+                          {on ? `${OFFER.percent}% OFF` : `SAVE ${save.percent}%`}
                         </motion.span>
                       )}
                       {featured && <span className="rounded-full bg-brand px-3 py-1 text-xs font-bold shadow-[0_0_16px_rgba(147,51,234,0.7)]">Most popular</span>}
                     </div>
                   </div>
-                  {discounted ? (
-                    <p className="mt-5 text-lg font-semibold text-white/40 line-through decoration-zpink decoration-2">₹{full.toLocaleString("en-IN")}</p>
+                  {on || save.amount > 0 ? (
+                    <p className="mt-5 text-lg font-semibold text-white/40 line-through decoration-zpink decoration-2">₹{(on ? full : save.full).toLocaleString("en-IN")}</p>
                   ) : (
                     <p className="mt-5 text-lg">&nbsp;</p>
                   )}
-                  <p className="font-display text-5xl font-extrabold">
-                    <motion.span key={price} initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className={cn("inline-block", discounted && "neon-text")}>
+                  <p className="font-display text-5xl font-extrabold" data-testid={`landing-price-${id}`}>
+                    <motion.span key={`${period}-${price}`} initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className={cn("inline-block", (on || save.amount > 0) && "neon-text")}>
                       ₹{price.toLocaleString("en-IN")}
                     </motion.span>
-                    <span className="ml-1 text-base font-medium text-white/45">/month</span>
+                    <span className="ml-1 text-base font-medium text-white/45">/{PERIODS[period].per}</span>
                   </p>
-                  {discounted && (
-                    <p className="mt-2 text-sm font-bold text-zpink-soft">
-                      You save ₹{(full - price).toLocaleString("en-IN")} a month
-                    </p>
-                  )}
+                  <p className="mt-2 min-h-5 text-sm font-bold text-zpink-soft">
+                    {on
+                      ? `First month, then ₹${full.toLocaleString("en-IN")}/month`
+                      : save.amount > 0
+                        ? `You save ₹${save.amount.toLocaleString("en-IN")} · about ₹${Math.round(full / PERIODS[period].months).toLocaleString("en-IN")}/month`
+                        : ""}
+                  </p>
                   <ul className="mt-8 flex-1 space-y-3">
                     {p.features.map((f) => (
                       <li key={f} className="flex items-start gap-2.5 text-sm">
@@ -824,7 +839,7 @@ function Pricing({ offer }: { offer: ReturnType<typeof useOffer> }) {
                     ))}
                   </ul>
                   <Link href="/signup" className={cn("mt-8 rounded-2xl py-3.5 text-center font-semibold transition hover:-translate-y-0.5", featured ? "bg-brand shadow-[0_0_24px_rgba(147,51,234,0.6)]" : "border border-white/15 bg-white/[0.04] hover:border-zpurple-soft/40")}>
-                    {discounted ? `Get ${OFFER.percent}% off ${p.name}` : `Choose ${p.name}`}
+                    {on ? `Get ${OFFER.percent}% off ${p.name}` : `Choose ${p.name}`}
                   </Link>
                 </div>
               </TiltCard>

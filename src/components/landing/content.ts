@@ -6,7 +6,7 @@ export const FAQS: [string, string][] = [
   ],
   [
     "How much does ZappShop cost?",
-    "There are two plans. Starter is ₹999/month with your QR menu, store website, 200 menu items, 5 table QR codes, live orders, kitchen screen and Quick Bill. Pro is ₹1,499/month with unlimited menu items and QR codes. Both renew monthly by UPI AutoPay or card and you can cancel anytime.",
+    "There are two plans. Starter is ₹999/month with your QR menu, store website, 200 menu items, 5 table QR codes, live orders, kitchen screen and Quick Bill. Pro is ₹1,499/month with unlimited menu items and QR codes. Pay every 6 months to save about 8% (Starter ₹5,499, Pro ₹8,299) or yearly to save up to 17% (Starter ₹10,499, Pro ₹14,999). Every plan renews automatically by UPI AutoPay or card and you can cancel anytime.",
   ],
   [
     "Do my customers need to install an app to scan the menu?",

@@ -4,13 +4,14 @@ import { updateStore } from "./api";
 import { IS_DEMO } from "./config";
 import { supabase } from "./supabase";
 import type { PlanId, Store } from "./types";
+import { isPeriod, PERIODS, type Period } from "./utils";
 
 type OrderInfo = { key: string; orderId: string; amount: number; currency: string; planName: string; storeName: string; email: string };
-type SubInfo = { key: string; subscriptionId: string; planName: string; storeName: string; email: string; firstCharge: number; monthly: number };
+type SubInfo = { key: string; subscriptionId: string; planName: string; storeName: string; email: string; firstCharge: number; renew: number; period: Period };
 type RzpSuccess = { razorpay_payment_id: string; razorpay_signature: string; razorpay_order_id?: string; razorpay_subscription_id?: string };
 
 /** Autopay mandate for a store, as last reported by Razorpay. */
-export type Autopay = { plan: PlanId; amount: number; status: string; subscription_id: string };
+export type Autopay = { plan: PlanId; period: Period; amount: number; status: string; subscription_id: string };
 type RzpInstance = { open: () => void; on: (ev: string, fn: (r: { error?: { description?: string } }) => void) => void };
 declare global {
   interface Window {
@@ -47,21 +48,24 @@ async function call<T>(path: string, body: unknown): Promise<T> {
  * Pay for a plan. Resolves with the new plan once it's switched on,
  * or null if the owner closed the payment window.
  */
-export async function buyPlan(store: Store, plan: PlanId, ownerName?: string, autopay = false): Promise<PlanResult> {
+export async function buyPlan(store: Store, plan: PlanId, ownerName?: string, autopay = false, period: Period = "monthly"): Promise<PlanResult> {
   if (IS_DEMO) {
     // Demo database: no real payment, just switch the plan.
     const base = store.plan === plan && store.plan_expires_at && new Date(store.plan_expires_at).getTime() > Date.now()
       ? new Date(store.plan_expires_at).getTime()
       : Date.now();
-    const expires_at = new Date(base + 30 * 86400000).toISOString();
+    const end = new Date(base);
+    if (period === "monthly") end.setTime(base + 30 * 86400000);
+    else end.setMonth(end.getMonth() + PERIODS[period].months);
+    const expires_at = end.toISOString();
     await updateStore(store.id, { plan, plan_expires_at: expires_at });
     return { plan, expires_at, paymentId: "demo" };
   }
 
   const [info] = await Promise.all([
     autopay
-      ? call<SubInfo>("/api/billing/subscribe", { storeId: store.id, plan })
-      : call<OrderInfo>("/api/billing/order", { storeId: store.id, plan }),
+      ? call<SubInfo>("/api/billing/subscribe", { storeId: store.id, plan, period })
+      : call<OrderInfo>("/api/billing/order", { storeId: store.id, plan, period }),
     loadCheckout(),
   ]);
   const sub = "subscriptionId" in info ? info : null;
@@ -74,8 +78,8 @@ export async function buyPlan(store: Store, plan: PlanId, ownerName?: string, au
     const rzp = new window.Razorpay!({
       key: info.key,
       ...(sub
-        ? { subscription_id: sub.subscriptionId, description: `${sub.planName} plan · autopay ₹${sub.monthly.toLocaleString("en-IN")}/month · ${sub.storeName}` }
-        : { order_id: order!.orderId, amount: order!.amount, currency: order!.currency, description: `${order!.planName} plan · 30 days · ${order!.storeName}` }),
+        ? { subscription_id: sub.subscriptionId, description: `${sub.planName} plan · autopay ₹${sub.renew.toLocaleString("en-IN")} ${PERIODS[sub.period].every} · ${sub.storeName}` }
+        : { order_id: order!.orderId, amount: order!.amount, currency: order!.currency, description: `${order!.planName} plan · ${period === "monthly" ? "30 days" : PERIODS[period].per} · ${order!.storeName}` }),
       name: "ZappShop",
       prefill: { email: info.email, name: ownerName ?? "" },
       notes: { store: info.storeName },
@@ -97,8 +101,9 @@ export async function buyPlan(store: Store, plan: PlanId, ownerName?: string, au
 /** Current autopay for the store (null if never set up, or in demo mode). */
 export async function getAutopay(storeId: string): Promise<Autopay | null> {
   if (IS_DEMO) return null;
-  const { data } = await supabase().from("plan_subscriptions").select("plan, amount, status, subscription_id").eq("store_id", storeId).maybeSingle();
-  return data ? { ...(data as Autopay), amount: Number(data.amount) } : null;
+  // "*" so this works before and after the 012 database update (which adds "period").
+  const { data } = await supabase().from("plan_subscriptions").select("*").eq("store_id", storeId).maybeSingle();
+  return data ? { ...(data as Autopay), period: isPeriod(data.period) ? data.period : "monthly", amount: Number(data.amount) } : null;
 }
 
 /** Stop future auto-charges. The plan stays on until its end date. */

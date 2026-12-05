@@ -78,6 +78,43 @@ export const PLANS: Record<
   },
 };
 
+/* ------------------------------------------------------------------ */
+/* Billing periods: monthly, every 6 months, yearly (all on autopay)    */
+/* ------------------------------------------------------------------ */
+
+export type Period = "monthly" | "half" | "yearly";
+export const PERIOD_IDS: Period[] = ["monthly", "half", "yearly"];
+export const PERIODS: Record<Period, { label: string; per: string; every: string; months: number }> = {
+  monthly: { label: "Monthly", per: "month", every: "every month", months: 1 },
+  half: { label: "6 months", per: "6 months", every: "every 6 months", months: 6 },
+  yearly: { label: "Yearly", per: "year", every: "every year", months: 12 },
+};
+export const isPeriod = (p: unknown): p is Period => p === "monthly" || p === "half" || p === "yearly";
+
+/**
+ * What each plan costs per billing period (rupees). Change prices only here:
+ * every page, the checkout and autopay use these.
+ * Pro yearly stays under ₹15,000 so UPI AutoPay / card autopay renews it without
+ * asking the customer to approve the charge (Indian e-mandate limit).
+ */
+export const PLAN_PRICES: Record<Exclude<PlanId, "free">, Record<Period, number>> = {
+  starter: { monthly: 999, half: 5499, yearly: 10499 },
+  pro: { monthly: 1499, half: 8299, yearly: 14999 },
+};
+
+/** Price of a plan for a period. */
+export function planPrice(plan: PlanId, period: Period = "monthly") {
+  return plan === "free" ? 0 : PLAN_PRICES[plan][period];
+}
+
+/** How much a longer period saves compared with paying monthly. */
+export function periodSaving(plan: PlanId, period: Period) {
+  if (plan === "free" || period === "monthly") return { amount: 0, percent: 0, full: planPrice(plan, period) };
+  const full = PLAN_PRICES[plan].monthly * PERIODS[period].months;
+  const amount = full - PLAN_PRICES[plan][period];
+  return { amount, percent: Math.round((amount / full) * 100), full };
+}
+
 /** Only real bill lines (drops empty/broken entries that would show as "null × null"). */
 export function cleanLines(lines: unknown): Line[] {
   if (!Array.isArray(lines)) return [];

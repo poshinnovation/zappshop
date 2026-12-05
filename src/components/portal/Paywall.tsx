@@ -42,7 +42,7 @@ export function Paywall({ me, store, onChanged }: { me: Profile; store: Store; o
               : `Welcome${me.full_name ? `, ${me.full_name.split(" ")[0]}` : ""}! Pick Starter or Pro to open your dashboard, add your menu and print your QR codes.`}
           </p>
           <ul className="mt-6 space-y-2.5 text-sm text-ink/70">
-            {["QR menu, table ordering & live kitchen screen", "Quick Bill with GST, UPI QR and WhatsApp bills", "Your own store website and designed QR codes", "Renews monthly by UPI AutoPay or card · cancel anytime"].map((x) => (
+            {["QR menu, table ordering & live kitchen screen", "Quick Bill with GST, UPI QR and WhatsApp bills", "Your own store website and designed QR codes", "Monthly, 6-month or yearly plans · UPI AutoPay or card · cancel anytime"].map((x) => (
               <li key={x} className="flex items-center gap-2.5"><span className="grid size-5 place-items-center rounded-full bg-brand text-[11px] font-bold text-white">✓</span>{x}</li>
             ))}
           </ul>

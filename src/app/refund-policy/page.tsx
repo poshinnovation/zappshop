@@ -12,11 +12,11 @@ export default function RefundPolicy() {
   return (
     <LegalPage
       title="Refund & Cancellation Policy"
-      intro={`${BUSINESS.brand} offers two monthly plans, Starter and Pro. This policy covers both.`}
+      intro={`${BUSINESS.brand} offers two plans, Starter and Pro, paid monthly, every 6 months or yearly. This policy covers all of them.`}
     >
       <h2>1. Cancelling</h2>
       <ul>
-        <li>You can cancel a paid plan at any time by emailing us or from your dashboard (when available). No cancellation fee.</li>
+        <li>You can cancel a paid plan at any time from your dashboard (Settings → Subscription → Cancel autopay), in your UPI app, or by emailing us. No cancellation fee.</li>
         <li>After cancelling, you keep paid features until the end of the period you have already paid for. Your store is then paused until you renew; your menu, orders and bills are kept.</li>
         <li>You will not be charged again after cancelling.</li>
       </ul>

@@ -1,7 +1,7 @@
 import Landing from "@/components/landing/Landing";
 import { FAQS } from "@/components/landing/content";
 import { SITE } from "@/lib/site";
-import { PLANS } from "@/lib/utils";
+import { PLANS, PERIOD_IDS, PERIODS, planPrice } from "@/lib/utils";
 
 /** Structured data so Google understands the business, the product and the FAQ. */
 function jsonLd() {
@@ -32,13 +32,15 @@ function jsonLd() {
       applicationSubCategory: "Restaurant & retail point of sale",
       operatingSystem: "Web, Android, iOS",
       image: `${SITE.url}/opengraph-image`,
-      offers: (["starter", "pro"] as const).map((id) => ({
-        "@type": "Offer",
-        name: `${PLANS[id].name} plan`,
-        price: PLANS[id].price,
-        priceCurrency: "INR",
-        category: "subscription",
-      })),
+      offers: (["starter", "pro"] as const).flatMap((id) =>
+        PERIOD_IDS.map((per) => ({
+          "@type": "Offer",
+          name: `${PLANS[id].name} plan (${PERIODS[per].label.toLowerCase()})`,
+          price: planPrice(id, per),
+          priceCurrency: "INR",
+          category: "subscription",
+        })),
+      ),
       featureList: [
         "QR code menu",
         "QR table ordering",

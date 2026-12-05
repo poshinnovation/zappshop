@@ -30,7 +30,7 @@ export async function POST(req: Request) {
       await activateFromPayment(paymentId, subId);
     } else if (ev.event?.startsWith("subscription.") && subId) {
       const info = await subscriptionInfo(subId);
-      if (info) await recordSubscription(info.storeId, subId, info.plan, info.amount, info.sub.status);
+      if (info) await recordSubscription(info.storeId, subId, info.plan, info.period, info.amount, info.sub.status);
     }
     return json({ ok: true });
   } catch (e) {

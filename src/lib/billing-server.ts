@@ -9,6 +9,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "./config";
+import { isPeriod, type Period } from "./utils";
 
 export const KEY_ID = process.env.RAZORPAY_KEY_ID ?? "";
 const KEY_SECRET = process.env.RAZORPAY_KEY_SECRET ?? "";
@@ -82,9 +83,17 @@ export function checkoutSignatureOk(orderId: string, paymentId: string, signatur
   return sameHex(hmacHex(KEY_SECRET, `${orderId}|${paymentId}`), signature);
 }
 
-/** Proof for the database that this server verified the payment. */
-export function activationTag(orderId: string, paymentId: string, storeId: string, plan: string, amountPaise: number) {
+/** Proof for the database that this server verified the payment (012: includes the period). */
+export function activationTag(orderId: string, paymentId: string, storeId: string, plan: string, period: Period, amountPaise: number) {
+  return hmacHex(PAYMENT_SECRET, [orderId, paymentId, storeId, plan, period, String(amountPaise)].join("|"));
+}
+/** Same proof for the pre-012 database function (monthly only). */
+function legacyActivationTag(orderId: string, paymentId: string, storeId: string, plan: string, amountPaise: number) {
   return hmacHex(PAYMENT_SECRET, [orderId, paymentId, storeId, plan, String(amountPaise)].join("|"));
+}
+/** True when the database doesn't have the 012 functions yet. */
+function missingFn(error: { code?: string; message?: string } | null) {
+  return !!error && (error.code === "PGRST202" || /could not find the function/i.test(error.message ?? ""));
 }
 
 /* ------------------------------------------------------------------ */
@@ -110,38 +119,72 @@ export function subscriptionSignatureOk(paymentId: string, subscriptionId: strin
 type Plan = "starter" | "pro";
 const isPlan = (p: unknown): p is Plan => p === "starter" || p === "pro";
 
-type RzpPlan = { id: string; item: { amount: number }; notes?: Record<string, string> | [] };
+type RzpPlan = { id: string; period: string; interval: number; item: { amount: number }; notes?: Record<string, string> | [] };
 export type RzpSubscription = { id: string; plan_id: string; status: string; notes?: Record<string, string> | []; current_end?: number | null };
 type RzpPayment = { id: string; amount: number; status: string; order_id?: string | null; invoice_id?: string | null };
 type RzpOrder = { id: string; amount: number; notes?: Record<string, string> | [] };
 
 const notesOf = (x: { notes?: Record<string, string> | [] }) => (Array.isArray(x.notes) ? {} : (x.notes ?? {}));
 
-/** Find (or create once) the monthly Razorpay plan for this ZappShop plan at this price. */
-export async function ensureRazorpayPlan(plan: Plan, name: string, amountPaise: number): Promise<string> {
+/** Razorpay billing cycle for each ZappShop period. */
+const CYCLE: Record<Period, { period: "monthly" | "yearly"; interval: number }> = {
+  monthly: { period: "monthly", interval: 1 },
+  half: { period: "monthly", interval: 6 },
+  yearly: { period: "yearly", interval: 1 },
+};
+/** Which ZappShop period a Razorpay plan is (works for plans made before 6-month/yearly existed). */
+function periodOfRzpPlan(p: RzpPlan): Period {
+  const n = notesOf(p).period;
+  if (isPeriod(n)) return n;
+  if (p.period === "yearly") return "yearly";
+  if (p.period === "monthly" && p.interval === 6) return "half";
+  return "monthly";
+}
+/** How many charges a subscription may make (about 5 years; the owner can stop any time). */
+export const TOTAL_COUNT: Record<Period, number> = { monthly: 60, half: 10, yearly: 5 };
+
+/** Find (or create once) the Razorpay plan for this ZappShop plan, period and price. */
+export async function ensureRazorpayPlan(plan: Plan, period: Period, name: string, amountPaise: number): Promise<string> {
+  const cycle = CYCLE[period];
   const list = await razorpay<{ items: RzpPlan[] }>("/plans?count=100");
-  const found = list.items.find((p) => notesOf(p).zappshop === plan && p.item.amount === amountPaise);
+  const found = list.items.find(
+    (p) => notesOf(p).zappshop === plan && p.item.amount === amountPaise && p.period === cycle.period && p.interval === cycle.interval,
+  );
   if (found) return found.id;
+  const label = period === "monthly" ? "monthly" : period === "half" ? "every 6 months" : "yearly";
   const created = await razorpay<RzpPlan>("/plans", {
     method: "POST",
-    body: { period: "monthly", interval: 1, item: { name: `ZappShop ${name}`, amount: amountPaise, currency: "INR" }, notes: { zappshop: plan } },
+    body: { ...cycle, item: { name: `ZappShop ${name} (${label})`, amount: amountPaise, currency: "INR" }, notes: { zappshop: plan, period } },
   });
   return created.id;
 }
 
-export async function recordSubscription(storeId: string, sub: string, plan: Plan, amountPaise: number, status: string) {
-  const tag = hmacHex(PAYMENT_SECRET, ["sub", storeId, sub, plan, String(amountPaise), status].join("|"));
+export async function recordSubscription(storeId: string, sub: string, plan: Plan, period: Period, amountPaise: number, status: string) {
+  const tag = hmacHex(PAYMENT_SECRET, ["sub", storeId, sub, plan, period, String(amountPaise), status].join("|"));
   const { error } = await serverClient().rpc("record_subscription", {
-    p_store: storeId, p_sub: sub, p_plan: plan, p_amount_paise: amountPaise, p_status: status, p_tag: tag,
+    p_store: storeId, p_sub: sub, p_plan: plan, p_period: period, p_amount_paise: amountPaise, p_status: status, p_tag: tag,
   });
+  if (missingFn(error) && period === "monthly") {
+    const old = hmacHex(PAYMENT_SECRET, ["sub", storeId, sub, plan, String(amountPaise), status].join("|"));
+    const r = await serverClient().rpc("record_subscription", { p_store: storeId, p_sub: sub, p_plan: plan, p_amount_paise: amountPaise, p_status: status, p_tag: old });
+    if (r.error) console.error("[billing] record_subscription (old)", r.error);
+    return;
+  }
   if (error) console.error("[billing] record_subscription", error);
 }
 
-async function activate(storeId: string, plan: Plan, key: string, paymentId: string, amountPaise: number) {
-  const { data, error } = await serverClient().rpc("activate_plan", {
-    p_store: storeId, p_plan: plan, p_order: key, p_payment: paymentId, p_amount_paise: amountPaise,
-    p_tag: activationTag(key, paymentId, storeId, plan, amountPaise),
+async function activate(storeId: string, plan: Plan, period: Period, key: string, paymentId: string, amountPaise: number) {
+  let { data, error } = await serverClient().rpc("activate_plan", {
+    p_store: storeId, p_plan: plan, p_period: period, p_order: key, p_payment: paymentId, p_amount_paise: amountPaise,
+    p_tag: activationTag(key, paymentId, storeId, plan, period, amountPaise),
   });
+  // Database not updated to 012 yet: monthly payments still work with the old function.
+  if (missingFn(error) && period === "monthly") {
+    ({ data, error } = await serverClient().rpc("activate_plan", {
+      p_store: storeId, p_plan: plan, p_order: key, p_payment: paymentId, p_amount_paise: amountPaise,
+      p_tag: legacyActivationTag(key, paymentId, storeId, plan, amountPaise),
+    }));
+  }
   if (error) {
     console.error("[billing] activate_plan", error);
     throw new HttpError(500, "Payment received, but we couldn't switch your plan on. We'll fix it — contact support with your payment ID.");
@@ -155,7 +198,8 @@ export async function subscriptionInfo(subId: string) {
   const n = notesOf(sub);
   if (!n.store_id || !isPlan(n.plan)) return null;
   const rzpPlan = await razorpay<RzpPlan>(`/plans/${encodeURIComponent(sub.plan_id)}`);
-  return { sub, storeId: n.store_id, plan: n.plan as Plan, amount: rzpPlan.item.amount, replaces: n.replaces ?? "" };
+  const period: Period = isPeriod(n.period) ? n.period : periodOfRzpPlan(rzpPlan);
+  return { sub, storeId: n.store_id, plan: n.plan as Plan, period, amount: rzpPlan.item.amount, replaces: n.replaces ?? "" };
 }
 
 /** After a plan switch is paid, stop the old autopay (only if it belongs to the same store). */
@@ -172,7 +216,7 @@ async function cancelReplaced(oldSubId: string, storeId: string) {
 }
 
 /**
- * Switch a plan on (or add 30 days) for one Razorpay payment. Works out what
+ * Switch a plan on (or add its period: 30 days / 6 months / 1 year) for one Razorpay payment. Works out what
  * the payment was for by asking Razorpay. Safe to call many times for the same
  * payment — the checkout and the webhook both call it.
  */
@@ -190,16 +234,16 @@ export async function activateFromPayment(paymentId: string, knownSubId?: string
   if (subId) {
     const info = await subscriptionInfo(subId);
     if (!info) return null;
-    const out = await activate(info.storeId, info.plan, `pay:${pay.id}`, pay.id, pay.amount);
+    const out = await activate(info.storeId, info.plan, info.period, `pay:${pay.id}`, pay.id, pay.amount);
     if (info.replaces) await cancelReplaced(info.replaces, info.storeId);
-    await recordSubscription(info.storeId, subId, info.plan, info.amount, info.sub.status === "created" ? "authenticated" : info.sub.status);
+    await recordSubscription(info.storeId, subId, info.plan, info.period, info.amount, info.sub.status === "created" ? "authenticated" : info.sub.status);
     return out;
   }
   if (pay.order_id) {
     const order = await razorpay<RzpOrder>(`/orders/${encodeURIComponent(pay.order_id)}`);
     const n = notesOf(order);
     if (!n.store_id || !isPlan(n.plan)) return null;
-    return activate(n.store_id, n.plan, order.id, pay.id, order.amount);
+    return activate(n.store_id, n.plan, isPeriod(n.period) ? n.period : "monthly", order.id, pay.id, order.amount);
   }
   return null;
 }
