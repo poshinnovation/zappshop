@@ -4,9 +4,9 @@ import { Bluetooth, BluetoothSearching, Check, Printer as PrinterIcon } from "lu
 import { useEffect, useState } from "react";
 import { isAndroid, isIOS, openPrintHelp } from "@/components/PrintHelp";
 import { Button, errMsg, Modal, toast } from "@/components/ui";
-import { bluetoothSupported, connectPrinter, forgetPrinter, loadPrinter, printBytes, printerLog, setPaperWidth, usePrinter } from "@/lib/bt-printer";
-import { receiptBytes, testPageBytes } from "@/lib/escpos";
-import type { Invoice, Store } from "@/lib/types";
+import { bluetoothSupported, connectPrinter, forgetPrinter, loadPrinter, printBytes, printerLog, printInBackground, setAutoPrint, setPaperWidth, usePrinter } from "@/lib/bt-printer";
+import { kotBytes, receiptBytes, testPageBytes } from "@/lib/escpos";
+import type { Invoice, Order, Store } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** Is Bluetooth printing possible here? (false during server render.) */
@@ -35,10 +35,32 @@ export async function printBill(store: Store, inv: Invoice, opts: { draft?: bool
   }
 }
 
+type TicketOpts = { noun?: string; storeName?: string };
+
+/** Kitchen ticket for an order, from a tap (Print button on the order card). */
+export async function printTicket(order: Order, opts: TicketOpts) {
+  if (!bluetoothSupported()) return openPrintHelp();
+  try {
+    const done = await printBytes((width) => kotBytes(order, { ...opts, width }));
+    if (done) toast.success(`Order #${order.number} printed ✓`);
+  } catch (e) {
+    toast.error(errMsg(e));
+  }
+}
+
+/** New orders arrived: print them by themselves if "Auto-print" is on. */
+export function autoPrintOrders(orders: Order[], opts: TicketOpts) {
+  if (!orders.length || !bluetoothSupported() || !usePrinter.getState().autoPrint) return;
+  for (const o of orders)
+    printInBackground((width) => kotBytes(o, { ...opts, width }))
+      .then((done) => done && toast.success(`Order #${o.number} printed ✓`))
+      .catch((e) => toast.error(`Order #${o.number} not printed: ${errMsg(e)}`));
+}
+
 /** Small status button: "Printer ✓ pocketPOS" / "Connect printer". Opens the printer settings. */
-export function PrinterChip({ className }: { className?: string }) {
+export function PrinterChip({ className, dark, kitchen }: { className?: string; dark?: boolean; kitchen?: boolean }) {
   const ok = useBluetooth();
-  const { status, name, remembered } = usePrinter();
+  const { status, name, remembered, autoPrint } = usePrinter();
   const [open, setOpen] = useState(false);
   const [ios, setIos] = useState(false);
   useEffect(() => {
@@ -47,7 +69,7 @@ export function PrinterChip({ className }: { className?: string }) {
   }, []);
   if (!ok && ios)
     return (
-      <button onClick={() => openPrintHelp()} className={cn("inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-ink/70 ring-1 ring-ink/10", className)} data-testid="printer-chip-ios">
+      <button onClick={() => openPrintHelp()} className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ring-1", dark ? "bg-white/5 text-white/70 ring-white/10" : "bg-white text-ink/70 ring-ink/10", className)} data-testid="printer-chip-ios">
         <PrinterIcon className="size-3.5" /> Bluetooth printer
       </button>
     );
@@ -59,22 +81,25 @@ export function PrinterChip({ className }: { className?: string }) {
         onClick={() => setOpen(true)}
         className={cn(
           "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ring-1 transition",
-          on ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-white text-ink/70 ring-ink/10 hover:ring-zpurple/40",
+          dark
+            ? on ? "bg-emerald-500/15 text-emerald-300 ring-emerald-400/30" : "bg-white/5 text-white/70 ring-white/10"
+            : on ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-white text-ink/70 ring-ink/10 hover:ring-zpurple/40",
           className,
         )}
         data-testid="printer-chip"
       >
         {status === "connecting" ? <BluetoothSearching className="size-3.5 animate-pulse" /> : <PrinterIcon className="size-3.5" />}
-        <span className="max-w-32 truncate">{on ? name || "Printer" : remembered ? `${name || "Printer"} · tap to connect` : "Connect printer"}</span>
+        <span className={cn("max-w-32 truncate", dark && "hidden sm:inline")}>{on ? name || "Printer" : remembered ? `${name || "Printer"} · tap to connect` : "Connect printer"}</span>
+        {kitchen && autoPrint && <span className="rounded-full bg-current/10 px-1.5 text-[10px]">AUTO</span>}
         {on && <Check className="size-3.5" />}
       </button>
-      <PrinterSettings open={open} onClose={() => setOpen(false)} />
+      <PrinterSettings open={open} onClose={() => setOpen(false)} kitchen={kitchen} />
     </>
   );
 }
 
-export function PrinterSettings({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { status, name, width, remembered } = usePrinter();
+export function PrinterSettings({ open, onClose, kitchen }: { open: boolean; onClose: () => void; kitchen?: boolean }) {
+  const { status, name, width, remembered, autoPrint } = usePrinter();
   const on = status === "connected" || status === "printing";
   const [busy, setBusy] = useState(false);
 
@@ -120,6 +145,16 @@ export function PrinterSettings({ open, onClose }: { open: boolean; onClose: () 
             <PrinterIcon className="size-4" /> Test print
           </Button>
         </div>
+
+        {kitchen && (
+          <label className="flex cursor-pointer items-center gap-3 rounded-2xl bg-zpink-50/60 p-4" data-testid="auto-print">
+            <span className="min-w-0 flex-1">
+              <span className="block font-bold">Auto-print new orders</span>
+              <span className="block text-xs text-ink/55">Every new order prints a kitchen ticket by itself. Keep this screen open.</span>
+            </span>
+            <input type="checkbox" className="size-6 accent-zpurple" checked={autoPrint} onChange={(e) => setAutoPrint(e.target.checked)} data-testid="auto-print-toggle" />
+          </label>
+        )}
 
         <div>
           <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink/50">Paper size</p>

@@ -263,3 +263,40 @@ export function testPageBytes(width: PaperWidth) {
   b.feed(4).cut();
   return b.bytes();
 }
+
+/** Kitchen ticket (KOT): big order number and table, items in large text, the note. No prices. */
+export function kotBytes(
+  order: { number: number; table_label: string | null; customer_name?: string; note?: string; lines: unknown; created_at: string },
+  opts: { noun?: string; storeName?: string; width?: PaperWidth } = {},
+) {
+  const width = opts.width ?? 58;
+  const b = new Builder(width).init();
+  const lines = cleanLines(order.lines);
+  if (opts.storeName) smartCenter(b, opts.storeName);
+  b.align("center").size(2).bold(true).line(`#${order.number}`).size(1);
+  smartCenter(b, order.table_label ? `${opts.noun ?? "Table"} ${order.table_label}` : "Counter / takeaway", { bold: true, big: true });
+  b.size(0).bold(false).align("center").line(when(order.created_at)).align("left");
+  if (order.customer_name) smartRow(b, `Customer: ${order.customer_name}`, "");
+  b.rule("=");
+  b.size(1);
+  for (const l of lines) {
+    const name = `${l.qty} x ${l.name}`;
+    if (isAscii(plain(name))) {
+      b.bold(true);
+      wrap(plain(name), b.cols).forEach((x) => b.line(x));
+      b.bold(false);
+    } else {
+      const pic = textPicture(plain(name), "", width, { bold: true, big: true });
+      if (pic) b.image(pic.bits, pic.w, pic.h);
+    }
+  }
+  b.size(0);
+  if (order.note) {
+    b.rule();
+    smartRow(b, `NOTE: ${order.note}`, "", { bold: true });
+  }
+  b.rule("=");
+  b.align("center").line("KITCHEN COPY").align("left");
+  b.feed(4).cut();
+  return b.bytes();
+}

@@ -3,7 +3,8 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Loader2, X, XCircle, Zap } from "lucide-react";
 import Link from "next/link";
-import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { createPortal } from "react-dom";
+import { forwardRef, useSyncExternalStore, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { create } from "zustand";
 import { cn } from "@/lib/utils";
 
@@ -175,8 +176,15 @@ export function Spinner({ className }: { className?: string }) {
 
 /* ---------------- Modal ---------------- */
 
+const noop = () => () => {};
+/**
+ * A pop-up. Drawn at the top level of the page (portal), so a parent with
+ * blur / transform (e.g. a sticky header) can never squash or hide it.
+ */
 export function Modal({ open, onClose, title, children, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean }) {
-  return (
+  const mounted = useSyncExternalStore(noop, () => true, () => false);
+  if (!mounted) return null;
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div className="fixed inset-0 z-50 grid place-items-center p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -188,7 +196,7 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.97 }}
             transition={{ type: "spring", stiffness: 380, damping: 30 }}
-            className={cn("relative max-h-[90vh] w-full overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl", wide ? "max-w-3xl" : "max-w-lg")}
+            className={cn("relative max-h-[90vh] w-full overflow-y-auto rounded-3xl bg-white p-6 text-ink shadow-2xl", wide ? "max-w-3xl" : "max-w-lg")}
           >
             <div className="mb-5 flex items-center justify-between">
               <h2 className="font-display text-xl font-bold text-ink">{title}</h2>
@@ -200,7 +208,8 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }
 

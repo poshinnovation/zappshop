@@ -12,14 +12,16 @@ declare global {
     __zsInstall?: InstallEvent | null;
   }
 }
-const INSTALLED_KEY = "zappshop-kitchen-installed";
+export type AppKind = "kitchen" | "owner";
+const INSTALLED_KEY: Record<AppKind, string> = { kitchen: "zappshop-kitchen-installed", owner: "zappshop-owner-installed" };
+const APP_NAME: Record<AppKind, string> = { kitchen: "Kitchen", owner: "ZappShop" };
 
 /**
  * "Install app" state. Chrome's one-time install signal is caught by a tiny
  * script in the kitchen layout as soon as the page starts loading, so it is
  * never missed. The button shows until the kitchen runs as the installed app.
  */
-export function useInstall() {
+export function useInstall(app: AppKind = "kitchen") {
   const [s, setS] = useState({ standalone: true, ios: false, evt: null as InstallEvent | null, installed: false });
   useEffect(() => {
     const read = () =>
@@ -27,12 +29,12 @@ export function useInstall() {
         standalone: isStandalone(),
         ios: isIOS(),
         evt: window.__zsInstall ?? null,
-        installed: localStorage.getItem(INSTALLED_KEY) === "1",
+        installed: localStorage.getItem(INSTALLED_KEY[app]) === "1",
       });
     read();
     window.addEventListener("zs-install", read);
     return () => window.removeEventListener("zs-install", read);
-  }, []);
+  }, [app]);
   // Hidden only inside the installed app. In the browser it stays (if already
   // installed, the help sheet says to open it from the home screen).
   const show = !s.standalone;
@@ -41,7 +43,7 @@ export function useInstall() {
     if (!e) return "help";
     await e.prompt();
     const choice = await e.userChoice?.catch(() => null);
-    if (choice?.outcome === "accepted") localStorage.setItem(INSTALLED_KEY, "1");
+    if (choice?.outcome === "accepted") localStorage.setItem(INSTALLED_KEY[app], "1");
     window.__zsInstall = null;
     window.dispatchEvent(new Event("zs-install"));
     return "prompted";
@@ -50,8 +52,8 @@ export function useInstall() {
 }
 
 /** Always-visible "Install app" button (top bar), with step-by-step help when the phone has no one-tap install. */
-export function InstallButton({ className, label = true }: { className?: string; label?: boolean }) {
-  const ins = useInstall();
+export function InstallButton({ className, label = true, app = "kitchen" }: { className?: string; label?: boolean; app?: AppKind }) {
+  const ins = useInstall(app);
   const [help, setHelp] = useState(false);
   if (!ins.show) return null;
   return (
@@ -65,14 +67,14 @@ export function InstallButton({ className, label = true }: { className?: string;
       >
         <Download className="size-4" /> {label && <span>Install app</span>}
       </button>
-      <InstallHelp open={help} onClose={() => setHelp(false)} ios={ins.ios} installed={ins.installed} />
+      <InstallHelp open={help} onClose={() => setHelp(false)} ios={ins.ios} installed={ins.installed} app={app} />
     </>
   );
 }
 
 /** Phone: full-width "Install app" strip under the top bar (hidden inside the installed app). */
-export function InstallBanner() {
-  const ins = useInstall();
+export function InstallBanner({ app = "kitchen" }: { app?: AppKind }) {
+  const ins = useInstall(app);
   const [help, setHelp] = useState(false);
   if (!ins.show) return null;
   return (
@@ -85,10 +87,10 @@ export function InstallBanner() {
         data-testid="install-banner"
       >
         <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-white/15"><Download className="size-4" /></span>
-        <span className="min-w-0 flex-1 text-sm leading-tight"><b>Install the Kitchen app</b><span className="block text-xs text-white/70">Full screen, with order alerts</span></span>
+        <span className="min-w-0 flex-1 text-sm leading-tight"><b>Install the {APP_NAME[app]} app</b><span className="block text-xs text-white/70">{app === "owner" ? "Opens in one tap · bills print straight to your printer" : "Full screen, with order alerts"}</span></span>
         <span className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-zpurple">Install</span>
       </button>
-      <InstallHelp open={help} onClose={() => setHelp(false)} ios={ins.ios} installed={ins.installed} />
+      <InstallHelp open={help} onClose={() => setHelp(false)} ios={ins.ios} installed={ins.installed} app={app} />
     </>
   );
 }
@@ -102,37 +104,37 @@ function Step({ icon, children, hot }: { icon: React.ReactNode; children: React.
   );
 }
 
-function IosSteps() {
+function IosSteps({ app }: { app: AppKind }) {
   return (
     <ol className="mt-4 space-y-3 text-sm">
       <Step icon={<Share className="size-4" />}>Tap the <b>Share</b> button (square with an arrow) at the bottom of Safari.</Step>
       <Step icon={<SquarePlus className="size-4" />}>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</Step>
-      <Step icon={<ChefHat className="size-4" />} hot>Open <b>Kitchen</b> from your Home Screen.</Step>
+      <Step icon={<ChefHat className="size-4" />} hot>Open <b>{APP_NAME[app]}</b> from your Home Screen.</Step>
     </ol>
   );
 }
 
-export function InstallHelp({ open, onClose, ios, installed }: { open: boolean; onClose: () => void; ios: boolean; installed: boolean }) {
+export function InstallHelp({ open, onClose, ios, installed, app = "kitchen" }: { open: boolean; onClose: () => void; ios: boolean; installed: boolean; app?: AppKind }) {
   return (
     <AnimatePresence>
       {open && (
         <motion.div className="fixed inset-0 z-[80] grid place-items-end bg-black/60 p-4 text-white backdrop-blur-sm sm:place-items-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
           <motion.div initial={{ y: 40 }} animate={{ y: 0 }} exit={{ y: 40 }} onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-3xl bg-night-2 p-6 ring-1 ring-white/10" data-testid={ios ? "ios-help" : "install-help"}>
-            <p className="font-display text-xl font-bold">{ios ? "Install on iPhone" : "Install the Kitchen app"}</p>
-            {installed && !ios && <p className="mt-2 rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-200">Already installed on this phone? Open <b>Kitchen</b> from your home screen or app list.</p>}
+            <p className="font-display text-xl font-bold">{ios ? "Install on iPhone" : `Install the ${APP_NAME[app]} app`}</p>
+            {installed && !ios && <p className="mt-2 rounded-xl bg-emerald-400/10 p-3 text-sm text-emerald-200">Already installed on this phone? Open <b>{APP_NAME[app]}</b> from your home screen or app list.</p>}
             {ios ? (
               <>
                 <p className="mt-1 text-sm text-white/60">Open this page in <b className="text-white">Safari</b>, then:</p>
-                <IosSteps />
+                <IosSteps app={app} />
               </>
             ) : (
               <ol className="mt-4 space-y-3 text-sm">
                 <Step icon={<EllipsisVertical className="size-4" />}>Tap the <b>⋮ menu</b> at the top right of Chrome (on a computer: the install icon in the address bar).</Step>
                 <Step icon={<SquarePlus className="size-4" />}>Tap <b>Install app</b> or <b>Add to Home screen</b>, then <b>Install</b>.</Step>
-                <Step icon={<ChefHat className="size-4" />} hot>Open <b>Kitchen</b> from your home screen.</Step>
+                <Step icon={<ChefHat className="size-4" />} hot>Open <b>{APP_NAME[app]}</b> from your home screen.</Step>
               </ol>
             )}
-            <p className="mt-4 rounded-xl bg-white/5 p-3 text-xs text-white/60">The app opens full screen and new orders pop up with a sound even when it is closed.</p>
+            <p className="mt-4 rounded-xl bg-white/5 p-3 text-xs text-white/60">{app === "owner" ? "The app opens full screen in one tap, and on Android it prints bills straight to your Bluetooth printer." : "The app opens full screen and new orders pop up with a sound even when it is closed."}</p>
             <button onClick={onClose} className="mt-4 w-full rounded-2xl bg-gradient-to-r from-zpink to-zpurple py-3 font-bold">Got it</button>
           </motion.div>
         </motion.div>
@@ -241,7 +243,7 @@ export function AlertsGate({ state, onAllow, onRecheck, onStart, needsTap }: { s
           <>
             <p className="mt-6 font-display text-3xl font-bold">Install the app for order alerts</p>
             <p className="mt-2 text-white/65">On iPhone, notifications only work in the installed Kitchen app. It takes 10 seconds:</p>
-            <div className="text-left"><IosSteps /></div>
+            <div className="text-left"><IosSteps app="kitchen" /></div>
             <p className="mt-5 rounded-xl bg-white/5 p-3 text-xs text-white/55">Then open Kitchen from your Home Screen and tap <b className="text-white">Allow</b>. Needs iOS 16.4 or newer.</p>
           </>
         )}

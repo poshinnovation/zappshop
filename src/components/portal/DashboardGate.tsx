@@ -4,6 +4,7 @@ import { ChefHat, ExternalLink, Home, LayoutGrid, Palette, QrCode, Receipt, Sett
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { InstallBanner, InstallButton } from "@/components/KitchenApp";
 import { OrderAlerts } from "@/components/portal/OrderAlerts";
 import { Paywall } from "@/components/portal/Paywall";
 import { Shell, type NavItem } from "@/components/portal/Shell";
@@ -108,7 +109,9 @@ export function DashboardGate({ children }: { children: ReactNode }) {
         badge={store.name}
         tabs={["/dashboard", "/dashboard/orders", "/dashboard/billing", "/dashboard/menu"]}
         banner={
-          impersonating && (
+          <>
+          <InstallBanner app="owner" />
+          {impersonating && (
             <div className="no-print flex items-center justify-center gap-3 bg-brand px-4 py-2 text-sm font-semibold text-white">
               <ShieldCheck className="size-4" /> Viewing <u>{store.name}</u> as super admin
               <button
@@ -121,10 +124,12 @@ export function DashboardGate({ children }: { children: ReactNode }) {
                 Exit
               </button>
             </div>
-          )
+          )}
+          </>
         }
         topRight={
           <>
+            <InstallButton app="owner" className="hidden sm:inline-flex" />
             <OrderAlerts store={store} />
             {store.status === "suspended" && <Badge tone="red">Suspended</Badge>}
             <span className="hidden sm:inline-flex"><Badge tone={plan.price === 0 ? "gray" : "purple"}>{plan.name} plan</Badge></span>

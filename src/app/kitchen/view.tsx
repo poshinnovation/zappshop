@@ -1,10 +1,11 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BellOff, ChefHat, CheckCheck, Flame, Loader2, LogOut, Wallet, X } from "lucide-react";
+import { Bell, BellOff, ChefHat, CheckCheck, Flame, Loader2, LogOut, Printer, Wallet, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AlertsGate, InstallBanner, InstallButton, useAlertState } from "@/components/KitchenApp";
+import { autoPrintOrders, PrinterChip, printTicket } from "@/components/Printer";
 import { TableBills, openBills } from "@/components/TableBills";
 import { Logo, Spinner } from "@/components/ui";
 import { getKitchenSession, getPublicStore, kitchenLogin, kitchenLogout, kitchenOrders, kitchenSetStatus, saveKitchenPushSub, settleOrders, subscribe } from "@/lib/api";
@@ -133,6 +134,7 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
         if (added.length && !mutedRef.current) playSound("order");
         if (added.length) {
           setTab("new");
+          autoPrintOrders(added, { noun, storeName: k.name });
           const o = added[0];
           notify(`New order #${o.number} · ${o.table_label ? `${noun} ${o.table_label}` : "Counter"}`, o.lines.map((l) => `${l.qty}× ${l.name}`).join(", "), `order-${o.id}`);
         }
@@ -312,6 +314,7 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
           <button onClick={toggleSound} className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold ring-1", !ready ? "animate-pulse bg-amber-400/15 text-amber-200 ring-amber-300/40" : muted ? "bg-white/5 text-white/50 ring-white/10" : "bg-emerald-500/15 text-emerald-300 ring-emerald-400/30")}>
             {muted || !ready ? <BellOff className="size-4" /> : <Bell className="size-4" />} {!ready ? "Tap for sound" : muted ? "Sound off" : "Sound on"}
           </button>
+          <PrinterChip dark kitchen />
           <InstallButton className="hidden sm:inline-flex" />
           <button onClick={() => setAskClose("logout")} title="Log out" className="rounded-full p-2 text-white/60 ring-1 ring-white/10 hover:bg-white/10" data-testid="kitchen-logout"><LogOut className="size-4" /></button>
         </div>
@@ -353,6 +356,7 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
                           </div>
                           <div className="flex items-center gap-1">
                             <span className="text-xs text-white/45">{timeAgo(o.created_at)}</span>
+                            <button onClick={() => printTicket(o, { noun, storeName: k.name })} title="Print kitchen ticket" aria-label={`Print order ${o.number}`} className="rounded-lg p-1 text-white/40 hover:bg-white/10 hover:text-white" data-testid="print-ticket"><Printer className="size-4" /></button>
                             <button onClick={() => move(o, "cancelled")} title="Cancel order" className="rounded-lg p-1 text-white/30 hover:bg-red-500/15 hover:text-red-300"><X className="size-4" /></button>
                           </div>
                         </div>

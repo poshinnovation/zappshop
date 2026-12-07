@@ -46,12 +46,12 @@ const SERVICES = [
 const PREFERRED = ["00002af1", "bef8d6c9", "49535343-8841", "0000ff02", "0000ffe1", "0000ae01", "0000fff2", "6e400002"];
 
 const SAVED = "zappshop-printer";
-type Saved = { id?: string; name?: string; width: PaperWidth };
+type Saved = { id?: string; name?: string; width: PaperWidth; auto?: boolean };
 
 function readSaved(): Saved {
   try {
     const s = JSON.parse(localStorage.getItem(SAVED) || "{}");
-    return { id: s.id, name: s.name, width: s.width === 80 ? 80 : 58 };
+    return { id: s.id, name: s.name, width: s.width === 80 ? 80 : 58, auto: !!s.auto };
   } catch {
     return { width: 58 };
   }
@@ -77,9 +77,11 @@ type State = {
   step: string;
   /** 0–100 while sending. */
   progress: number;
+  /** Kitchen: print new orders by themselves. */
+  autoPrint: boolean;
 };
 
-export const usePrinter = create<State>(() => ({ status: "idle", name: "", width: 58, remembered: false, step: "", progress: 0 }));
+export const usePrinter = create<State>(() => ({ status: "idle", name: "", width: 58, remembered: false, step: "", progress: 0, autoPrint: false }));
 
 let device: Device | null = null;
 let char: Char | null = null;
@@ -126,7 +128,28 @@ export function loadPrinter() {
   if (loaded || typeof window === "undefined") return;
   loaded = true;
   const s = readSaved();
-  set({ width: s.width, name: s.name ?? "", remembered: !!s.id });
+  set({ width: s.width, name: s.name ?? "", remembered: !!s.id, autoPrint: !!s.auto });
+}
+
+export function setAutoPrint(auto: boolean) {
+  writeSaved({ ...readSaved(), auto });
+  set({ autoPrint: auto });
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+/**
+ * Print without a tap (e.g. a new kitchen order). Jobs wait their turn so two
+ * orders never mix. Works only with a printer picked before on this device.
+ */
+export function printInBackground(make: (width: PaperWidth) => Uint8Array): Promise<boolean> {
+  const run = async () => {
+    if (!readSaved().id && !char) throw new Error("Connect the printer first (Printer button at the top).");
+    skipRemembered = false; // no tap here, so always try the saved printer
+    return printBytes(make);
+  };
+  const p = queue.then(run, run);
+  queue = p.catch(() => {});
+  return p;
 }
 
 export function setPaperWidth(width: PaperWidth) {
@@ -267,7 +290,7 @@ export function forgetPrinter() {
   cancelPrint();
   device = null;
   skipRemembered = false;
-  writeSaved({ width: readSaved().width });
+  writeSaved({ width: readSaved().width, auto: readSaved().auto });
   set({ name: "", remembered: false });
 }
 
