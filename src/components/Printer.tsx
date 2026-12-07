@@ -30,6 +30,7 @@ export async function printBill(store: Store, inv: Invoice, opts: { draft?: bool
   try {
     const done = await printBytes((width) => receiptBytes(store, inv, { draft: opts.draft, title: opts.title, width }));
     if (done) toast.success("Printed ✓");
+    else if (!usePrinter.getState().remembered) toast.error("Printer not in the list? Many printers use old-style Bluetooth, which websites can't use. Use 'Other ways to print' or send the bill on WhatsApp.");
   } catch (e) {
     toast.error(errMsg(e));
   }

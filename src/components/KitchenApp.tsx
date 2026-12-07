@@ -87,7 +87,7 @@ export function InstallBanner({ app = "kitchen" }: { app?: AppKind }) {
         data-testid="install-banner"
       >
         <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-white/15"><Download className="size-4" /></span>
-        <span className="min-w-0 flex-1 text-sm leading-tight"><b>Install the {APP_NAME[app]} app</b><span className="block text-xs text-white/70">{app === "owner" ? "Opens in one tap · bills print straight to your printer" : "Full screen, with order alerts"}</span></span>
+        <span className="min-w-0 flex-1 text-sm leading-tight"><b>Install the {APP_NAME[app]} app</b><span className="block text-xs text-white/70">{app === "owner" ? "Opens in one tap from your home screen" : "Full screen, with order alerts"}</span></span>
         <span className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-zpurple">Install</span>
       </button>
       <InstallHelp open={help} onClose={() => setHelp(false)} ios={ins.ios} installed={ins.installed} app={app} />
@@ -134,7 +134,7 @@ export function InstallHelp({ open, onClose, ios, installed, app = "kitchen" }: 
                 <Step icon={<ChefHat className="size-4" />} hot>Open <b>{APP_NAME[app]}</b> from your home screen.</Step>
               </ol>
             )}
-            <p className="mt-4 rounded-xl bg-white/5 p-3 text-xs text-white/60">{app === "owner" ? "The app opens full screen in one tap, and on Android it prints bills straight to your Bluetooth printer." : "The app opens full screen and new orders pop up with a sound even when it is closed."}</p>
+            <p className="mt-4 rounded-xl bg-white/5 p-3 text-xs text-white/60">{app === "owner" ? "ZappShop opens full screen in one tap from your home screen." : "The app opens full screen and new orders pop up with a sound even when it is closed."}</p>
             <button onClick={onClose} className="mt-4 w-full rounded-2xl bg-gradient-to-r from-zpink to-zpurple py-3 font-bold">Got it</button>
           </motion.div>
         </motion.div>
