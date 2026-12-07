@@ -2,9 +2,9 @@
 
 import { Bluetooth, BluetoothSearching, Check, Printer as PrinterIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { isIOS, openPrintHelp } from "@/components/PrintHelp";
+import { isAndroid, isIOS, openPrintHelp } from "@/components/PrintHelp";
 import { Button, errMsg, Modal, toast } from "@/components/ui";
-import { bluetoothSupported, connectPrinter, forgetPrinter, loadPrinter, printBytes, setPaperWidth, usePrinter } from "@/lib/bt-printer";
+import { bluetoothSupported, connectPrinter, forgetPrinter, loadPrinter, printBytes, printerLog, setPaperWidth, usePrinter } from "@/lib/bt-printer";
 import { receiptBytes, testPageBytes } from "@/lib/escpos";
 import type { Invoice, Store } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -26,7 +26,7 @@ export function useBluetooth() {
  * Must be called from a tap.
  */
 export async function printBill(store: Store, inv: Invoice, opts: { draft?: boolean; title?: string; fallback: () => void }) {
-  if (!bluetoothSupported()) return isIOS() ? openPrintHelp(opts.fallback) : opts.fallback();
+  if (!bluetoothSupported()) return isIOS() || isAndroid() ? openPrintHelp(opts.fallback) : opts.fallback();
   try {
     const done = await printBytes((width) => receiptBytes(store, inv, { draft: opts.draft, title: opts.title, width }));
     if (done) toast.success("Printed ✓");
@@ -43,7 +43,7 @@ export function PrinterChip({ className }: { className?: string }) {
   const [ios, setIos] = useState(false);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only check
-    setIos(isIOS());
+    setIos(isIOS() || isAndroid());
   }, []);
   if (!ok && ios)
     return (
@@ -145,6 +145,20 @@ export function PrinterSettings({ open, onClose }: { open: boolean; onClose: () 
           <p className="mt-2">Not in the list? Your printer may only have old-style Bluetooth. Use <b>Other ways to print</b> on the bill instead.</p>
         </div>
 
+        <button
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(printerLog());
+              toast.success("Printer log copied. Paste it to ZappShop support.");
+            } catch {
+              toast.error("Couldn't copy the log on this phone.");
+            }
+          }}
+          className="w-full text-center text-xs font-semibold text-ink/50 hover:underline"
+          data-testid="copy-printer-log"
+        >
+          Problem printing? Copy printer log for support
+        </button>
         {remembered && (
           <button onClick={forgetPrinter} className="w-full text-center text-xs font-semibold text-red-500 hover:underline">
             Forget this printer

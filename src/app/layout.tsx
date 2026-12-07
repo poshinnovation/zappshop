@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans, Playfair_Display, Space_Grotesk } from "next/font/google";
 import { Toaster } from "@/components/ui";
-import { PrintHelp } from "@/components/PrintHelp";
+import { PrintHelp, PrintStatus } from "@/components/PrintHelp";
 import { KEYWORDS, SITE } from "@/lib/site";
 import "./globals.css";
 
@@ -57,6 +57,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {children}
         <Toaster />
         <PrintHelp />
+        <PrintStatus />
       </body>
     </html>
   );

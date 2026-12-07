@@ -2,10 +2,11 @@
 /**
  * Bluetooth receipt printer, straight from the browser (Web Bluetooth).
  * Works in Chrome / Edge on Android, Windows, Mac and ChromeOS, including the
- * installed ZappShop app, with printers that have Bluetooth Low Energy (most
- * cheap 58 mm / 80 mm printers do). The first time, the owner picks the printer
- * once; after that we reconnect by ourselves and print in a second.
- * iPhone / iPad browsers don't allow Bluetooth, so they use the normal print page.
+ * installed ZappShop app, and in the Bluefy browser on iPhone, with printers
+ * that have Bluetooth Low Energy (most cheap 58 mm / 80 mm printers do).
+ * The first time, the owner picks the printer once; after that we reconnect by
+ * ourselves. Every step has a time limit and can be cancelled, so the page can
+ * never get stuck, and a short log is kept for support.
  */
 import { create } from "zustand";
 import type { PaperWidth } from "./escpos";
@@ -20,12 +21,8 @@ type Char = {
 };
 type Service = { uuid: string; getCharacteristics: () => Promise<Char[]> };
 type Gatt = { connected: boolean; connect: () => Promise<Gatt>; disconnect: () => void; getPrimaryServices: () => Promise<Service[]> };
-type Device = EventTarget & { id: string; name?: string; gatt?: Gatt; watchAdvertisements?: (o?: { signal?: AbortSignal }) => Promise<void> };
-type BT = {
-  requestDevice: (o: unknown) => Promise<Device>;
-  getDevices?: () => Promise<Device[]>;
-  getAvailability?: () => Promise<boolean>;
-};
+type Device = EventTarget & { id: string; name?: string; gatt?: Gatt };
+type BT = { requestDevice: (o: unknown) => Promise<Device>; getDevices?: () => Promise<Device[]> };
 
 /** Services used by common receipt printers (Goojprt, Xprinter, MTP, PT-210, "pocketPOS", cat printers…). */
 const SERVICES = [
@@ -43,9 +40,7 @@ const SERVICES = [
   "0000ffb0-0000-1000-8000-00805f9b34fb",
   "0000ffc0-0000-1000-8000-00805f9b34fb",
   "0000ffd0-0000-1000-8000-00805f9b34fb",
-  "0000180a-0000-1000-8000-00805f9b34fb",
   "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
-  "00001101-0000-1000-8000-00805f9b34fb",
 ];
 /** Preferred characteristics to write to, when a printer has several. */
 const PREFERRED = ["00002af1", "bef8d6c9", "49535343-8841", "0000ff02", "0000ffe1", "0000ae01", "0000fff2", "6e400002"];
@@ -78,82 +73,160 @@ type State = {
   width: PaperWidth;
   /** A printer was picked before (on this device). */
   remembered: boolean;
+  /** What's happening right now, shown on screen while printing ("" = nothing). */
+  step: string;
+  /** 0–100 while sending. */
+  progress: number;
 };
 
-export const usePrinter = create<State>(() => ({ status: "idle", name: "", width: 58, remembered: false }));
+export const usePrinter = create<State>(() => ({ status: "idle", name: "", width: 58, remembered: false, step: "", progress: 0 }));
 
 let device: Device | null = null;
 let char: Char | null = null;
 let loaded = false;
+/** Bumped by cancel; a running job stops when it notices. */
+let job = 0;
+/** The remembered printer didn't answer: go straight to the list next time. */
+let skipRemembered = false;
+
+/* ---------- small log for support ---------- */
+const LOG: string[] = [];
+function log(m: string) {
+  const t = new Date().toLocaleTimeString("en-IN", { hour12: false });
+  LOG.push(`${t} ${m}`);
+  if (LOG.length > 60) LOG.shift();
+}
+/** Recent printer events (copied from the printer settings when asking for help). */
+export function printerLog() {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  return [`ZappShop printer log · ${new Date().toISOString()}`, ua, ...LOG].join("\n");
+}
+
+const set = (p: Partial<State>) => usePrinter.setState(p);
+const step = (s: string, progress = 0) => { set({ step: s, progress }); log(s); };
+
+class Cancelled extends Error { constructor() { super("Cancelled"); this.name = "Cancelled"; } }
+function check(my: number) { if (my !== job) throw new Cancelled(); }
+
+/** Everything waiting on the printer; Cancel rejects them all at once. */
+const waiting = new Set<(e: Error) => void>();
+function withTimeout<T>(p: Promise<T>, ms: number, msg: string) {
+  return new Promise<T>((res, rej) => {
+    const stop = (e: Error) => { clearTimeout(t); waiting.delete(stop); rej(e); };
+    const t = setTimeout(() => stop(new Error(msg)), ms);
+    waiting.add(stop);
+    p.then((v) => { clearTimeout(t); waiting.delete(stop); res(v); }, stop);
+  });
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const why = (e: unknown) => `${(e as Error)?.name ?? "Error"}: ${(e as Error)?.message ?? e}`;
 
 /** Load the remembered printer (call once on the client). */
 export function loadPrinter() {
   if (loaded || typeof window === "undefined") return;
   loaded = true;
   const s = readSaved();
-  usePrinter.setState({ width: s.width, name: s.name ?? "", remembered: !!s.id });
+  set({ width: s.width, name: s.name ?? "", remembered: !!s.id });
 }
 
 export function setPaperWidth(width: PaperWidth) {
   writeSaved({ ...readSaved(), width });
-  usePrinter.setState({ width });
+  set({ width });
 }
 
 function onDisconnect() {
+  log("printer disconnected");
   char = null;
-  if (usePrinter.getState().status !== "connecting") usePrinter.setState({ status: "idle" });
+  if (usePrinter.getState().status === "connected") set({ status: "idle" });
 }
 
-async function findWritable(gatt: Gatt): Promise<Char> {
-  const services = await gatt.getPrimaryServices();
+async function findWritable(gatt: Gatt, my: number): Promise<Char> {
+  const services = await withTimeout(gatt.getPrimaryServices(), 10000, "The printer didn't answer. Switch it off and on, then try again.");
+  check(my);
+  log(`services: ${services.map((s) => s.uuid.slice(0, 8)).join(", ") || "none"}`);
   const found: Char[] = [];
   for (const s of services) {
     try {
-      for (const c of await s.getCharacteristics()) if (c.properties.write || c.properties.writeWithoutResponse) found.push(c);
-    } catch { /* some services refuse; skip */ }
+      const chars = await withTimeout(s.getCharacteristics(), 5000, "timeout");
+      for (const c of chars) if (c.properties.write || c.properties.writeWithoutResponse) found.push(c);
+    } catch (e) {
+      log(`skip service ${s.uuid.slice(0, 8)} (${why(e)})`);
+    }
+    check(my);
   }
   if (!found.length) throw new Error("This printer didn't accept print data over Bluetooth. Use 'Other ways to print'.");
-  return found.find((c) => PREFERRED.some((p) => c.uuid.startsWith(p))) ?? found[0];
+  const c = found.find((x) => PREFERRED.some((p) => x.uuid.startsWith(p))) ?? found[0];
+  log(`using ${c.uuid.slice(0, 8)} (write:${c.properties.write} noResp:${c.properties.writeWithoutResponse})`);
+  return c;
 }
 
-async function attach(d: Device) {
+async function attach(d: Device, my: number) {
   if (!d.gatt) throw new Error("This device isn't a Bluetooth printer.");
   if (device !== d) {
     device?.removeEventListener("gattserverdisconnected", onDisconnect);
     d.addEventListener("gattserverdisconnected", onDisconnect);
     device = d;
   }
-  const gatt = await withTimeout(d.gatt.connect(), 12000, "Printer not found. Is it switched on and near this phone?");
-  char = await findWritable(gatt);
   const name = d.name || "Bluetooth printer";
+  step(`Connecting to ${name}…`);
+  const gatt = await withTimeout(d.gatt.connect(), 10000, `Couldn't reach ${name}. Is it switched on and close to this phone?`);
+  check(my);
+  step("Getting the printer ready…");
+  char = await findWritable(gatt, my);
   writeSaved({ ...readSaved(), id: d.id, name });
-  usePrinter.setState({ status: "connected", name, remembered: true });
-}
-
-function withTimeout<T>(p: Promise<T>, ms: number, msg: string) {
-  return new Promise<T>((res, rej) => {
-    const t = setTimeout(() => rej(new Error(msg)), ms);
-    p.then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); });
-  });
+  skipRemembered = false;
+  set({ status: "connected", name, remembered: true });
 }
 
 /** Try the printer picked before, without asking (Chrome keeps the permission). */
-async function reconnectRemembered(): Promise<boolean> {
-  if (device?.gatt) {
-    try { await attach(device); return true; } catch { /* fall through */ }
-  }
-  const b = bt();
-  const id = readSaved().id;
-  if (!b?.getDevices || !id) return false;
+async function reconnectRemembered(my: number): Promise<boolean> {
+  if (skipRemembered) return false;
   try {
-    const list = await b.getDevices();
+    if (device?.gatt) {
+      await attach(device, my);
+      return true;
+    }
+    const b = bt();
+    const id = readSaved().id;
+    if (!b?.getDevices || !id) return false;
+    const list = await withTimeout(b.getDevices(), 4000, "timeout");
     const d = list.find((x) => x.id === id);
-    if (!d) return false;
-    await attach(d);
+    if (!d) { log("remembered printer not in getDevices"); return false; }
+    await attach(d, my);
     return true;
-  } catch {
+  } catch (e) {
+    if (e instanceof Cancelled) throw e;
+    log(`reconnect failed: ${why(e)}`);
+    skipRemembered = true;
+    try { device?.gatt?.disconnect(); } catch { /* ignore */ }
     return false;
   }
+}
+
+async function connectInner(pick: boolean, my: number): Promise<boolean> {
+  const b = bt();
+  if (!b || !bluetoothSupported()) throw new Error("This browser can't use Bluetooth. Use Chrome on Android, or Bluefy on iPhone.");
+  if (!pick && char && device?.gatt?.connected) return true;
+  if (!pick && readSaved().id && (await reconnectRemembered(my))) return true;
+  check(my);
+  step("Choose your printer from the list…");
+  let d: Device;
+  try {
+    d = await withTimeout(b.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES }), 120000, "No printer was chosen.");
+  } catch (e) {
+    const n = (e as Error).name;
+    log(`requestDevice: ${why(e)}`);
+    if (n === "NotFoundError") {
+      if (/adapter|bluetooth.*(off|unavailable|not available)/i.test((e as Error).message)) throw new Error("Turn on Bluetooth on this phone, then try again.");
+      return false; // closed the list
+    }
+    if (n === "SecurityError") throw new Error("Tap Print again to choose your printer.");
+    if (n === "NotAllowedError") throw new Error("Bluetooth is blocked for this site. Allow 'Nearby devices' / Bluetooth for Chrome in phone settings.");
+    throw e;
+  }
+  check(my);
+  await attach(d, my);
+  return true;
 }
 
 /**
@@ -161,74 +234,110 @@ async function reconnectRemembered(): Promise<boolean> {
  * only shows its printer list after a tap). `pick` = always show the list.
  */
 export async function connectPrinter(pick = false): Promise<boolean> {
-  const b = bt();
-  if (!b || !bluetoothSupported()) throw new Error("This browser can't use Bluetooth. Use Chrome on Android or a computer.");
-  if (!pick && char && device?.gatt?.connected) return true;
-  usePrinter.setState({ status: "connecting" });
+  loadPrinter();
+  const my = ++job;
+  set({ status: "connecting" });
   try {
-    if (!pick) {
-      // Ask for the list first if nothing is remembered, so the tap isn't used up waiting.
-      if (readSaved().id && (await reconnectRemembered())) return true;
-    }
-    let d: Device;
-    try {
-      d = await b.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
-    } catch (e) {
-      const n = (e as Error).name;
-      if (n === "NotFoundError") { usePrinter.setState({ status: "idle" }); return false; } // closed the list
-      if (n === "SecurityError") throw new Error("Tap the button again to choose your printer.");
-      if (n === "NotAllowedError") throw new Error("Bluetooth is blocked for this site. Allow it in the browser settings.");
-      throw e;
-    }
-    await attach(d);
-    return true;
+    const ok = await connectInner(pick, my);
+    if (!ok) set({ status: char ? "connected" : "idle" });
+    return ok;
   } catch (e) {
-    usePrinter.setState({ status: "idle" });
+    set({ status: char && device?.gatt?.connected ? "connected" : "idle" });
+    if (e instanceof Cancelled) return false;
+    log(`connect error: ${why(e)}`);
     const m = (e as Error).message || "";
-    if (/bluetooth adapter not available|Bluetooth is not available|adapter/i.test(m)) throw new Error("Turn on Bluetooth on this phone, then try again.");
+    if (/adapter|Bluetooth is not available/i.test(m)) throw new Error("Turn on Bluetooth on this phone, then try again.");
     throw e;
+  } finally {
+    if (my === job) set({ step: "" });
   }
+}
+
+/** Stop whatever the printer is doing (the Cancel button). */
+export function cancelPrint() {
+  job++;
+  log("cancelled by user");
+  for (const stop of [...waiting]) stop(new Cancelled());
+  try { device?.gatt?.disconnect(); } catch { /* ignore */ }
+  char = null;
+  set({ status: "idle", step: "", progress: 0 });
 }
 
 export function forgetPrinter() {
-  try { device?.gatt?.disconnect(); } catch { /* ignore */ }
+  cancelPrint();
   device = null;
-  char = null;
+  skipRemembered = false;
   writeSaved({ width: readSaved().width });
-  usePrinter.setState({ status: "idle", name: "", remembered: false });
+  set({ name: "", remembered: false });
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** Send bytes to the connected printer, in small pieces it can keep up with. */
-async function send(data: Uint8Array) {
+/**
+ * Send bytes in small pieces the printer can keep up with. Uses "write without
+ * response" when the printer offers it (never waits on a printer that forgets
+ * to answer), else normal writes with a time limit on each piece.
+ */
+async function send(data: Uint8Array, my: number) {
   if (!char) throw new Error("Printer not connected.");
   const c = char;
-  const withResp = c.properties.write && c.writeValueWithResponse;
-  const size = withResp ? 180 : 100;
+  const noResp = c.properties.writeWithoutResponse && !!c.writeValueWithoutResponse;
+  const size = noResp ? 100 : 180;
+  log(`sending ${data.length} bytes (${noResp ? "no-response" : "with-response"})`);
   for (let i = 0; i < data.length; i += size) {
+    check(my);
     const piece = data.slice(i, i + size);
-    if (withResp) await c.writeValueWithResponse!(piece);
-    else if (c.writeValueWithoutResponse) { await c.writeValueWithoutResponse(piece); await sleep(18); }
-    else await c.writeValue(piece);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        if (noResp) await withTimeout(c.writeValueWithoutResponse!(piece), 4000, "write timeout");
+        else if (c.writeValueWithResponse) await withTimeout(c.writeValueWithResponse(piece), 5000, "write timeout");
+        else await withTimeout(c.writeValue(piece), 5000, "write timeout");
+        break;
+      } catch (e) {
+        // "GATT operation already in progress" → wait a moment and retry.
+        if (attempt < 3 && /in progress|busy/i.test((e as Error).message)) { await sleep(60); continue; }
+        throw e;
+      }
+    }
+    if (noResp) await sleep(22);
+    set({ progress: Math.round(((i + piece.length) / data.length) * 100) });
   }
+  // Let the printer finish what's in its buffer before we call it done.
+  await sleep(150);
 }
 
-/** Connect if needed (from a tap) and print. Returns false if the owner closed the printer list. */
+/** Connect if needed (from a tap) and print. Returns false if the owner closed the list or cancelled. */
 export async function printBytes(make: (width: PaperWidth) => Uint8Array): Promise<boolean> {
-  loadPrinter();
   if (!(await connectPrinter())) return false;
-  usePrinter.setState({ status: "printing" });
+  const my = ++job;
+  set({ status: "printing" });
   try {
+    step("Printing…", 0);
     try {
-      await send(make(usePrinter.getState().width));
-    } catch {
+      await send(make(usePrinter.getState().width), my);
+    } catch (e) {
+      if (e instanceof Cancelled) throw e;
       // Dropped in the middle (printer slept)? Reconnect once and try again.
-      if (!(await reconnectRemembered())) throw new Error("Lost the printer. Check it's on, then tap Print again.");
-      await send(make(usePrinter.getState().width));
+      log(`send failed: ${why(e)}; reconnecting`);
+      skipRemembered = false;
+      char = null;
+      if (!(await reconnectRemembered(my))) throw new Error("Lost the printer. Check it's on, then tap Print again.");
+      step("Printing…", 0);
+      try {
+        await send(make(usePrinter.getState().width), my);
+      } catch (e2) {
+        if (e2 instanceof Cancelled) throw e2;
+        log(`send failed again: ${why(e2)}`);
+        try { device?.gatt?.disconnect(); } catch { /* ignore */ }
+        char = null;
+        throw new Error("The printer stopped answering. Switch it off and on, then tap Print again.");
+      }
     }
+    log("printed ok");
     return true;
+  } catch (e) {
+    if (e instanceof Cancelled) return false;
+    log(`print error: ${why(e)}`);
+    throw e;
   } finally {
-    usePrinter.setState({ status: char ? "connected" : "idle" });
+    if (my === job) set({ status: char ? "connected" : "idle", step: "", progress: 0 });
   }
 }
