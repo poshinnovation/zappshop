@@ -3,6 +3,7 @@
 import { MessageCircle, MessageSquareText, Printer } from "lucide-react";
 import QRCode from "qrcode";
 import { useState } from "react";
+import { printBill, useBluetooth } from "@/components/Printer";
 import { QrImage } from "@/components/QR";
 import { Button, Input } from "@/components/ui";
 import type { Invoice, Store } from "@/lib/types";
@@ -56,7 +57,7 @@ function smsText(store: Store, inv: Invoice, draft: boolean, title?: string) {
 }
 
 /** Printable receipt sized for 58/80 mm receipt printers (also fine on A4). */
-async function printReceipt(store: Store, inv: Invoice, draft: boolean, title?: string) {
+export async function systemPrint(store: Store, inv: Invoice, draft: boolean, title?: string) {
   const w = window.open("", "_blank", "width=420,height=700");
   if (!w) return;
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -113,6 +114,17 @@ export function Receipt({ store, invoice, draft = false, title }: Props) {
   const lines = cleanLines(invoice.lines);
   const upi = draft && store.upi_id ? upiLink(store.upi_id, store.name, invoice.total, `${store.name} bill`) : "";
   const [phone, setPhone] = useState(invoice.customer_phone ?? "");
+  const bt = useBluetooth();
+  const [printing, setPrinting] = useState(false);
+  const fallback = () => systemPrint(store, invoice, draft, title);
+  async function print() {
+    setPrinting(true);
+    try {
+      await printBill(store, invoice, { draft, title, fallback });
+    } finally {
+      setPrinting(false);
+    }
+  }
   const num = intlPhone(phone);
   // No number: WhatsApp opens its contact picker; SMS opens a new message.
   const wa = `https://wa.me/${num}?text=${encodeURIComponent(whatsappText(store, invoice, draft, title))}`;
@@ -176,11 +188,18 @@ export function Receipt({ store, invoice, draft = false, title }: Props) {
             <MessageSquareText className="size-4" /> SMS
           </Button>
         </a>
-        <Button variant="dark" className="px-2" onClick={() => printReceipt(store, invoice, draft, title)} data-testid="print-bill">
+        <Button variant="dark" className="px-2" onClick={print} loading={printing} data-testid="print-bill">
           <Printer className="size-4" /> Print
         </Button>
       </div>
-      <p className="mt-2 text-center text-[11px] text-ink/45">Opens WhatsApp or Messages on this device with the bill filled in. Just tap Send.</p>
+      <p className="mt-2 text-center text-[11px] text-ink/45">
+        {bt ? "Print goes straight to your Bluetooth printer. " : ""}WhatsApp / SMS open with the bill filled in. Just tap Send.
+      </p>
+      {bt && (
+        <button onClick={fallback} className="mx-auto mt-1 block text-[11px] font-semibold text-zpurple hover:underline" data-testid="print-other">
+          Other ways to print (Wi-Fi / USB / PDF)
+        </button>
+      )}
     </div>
   );
 }

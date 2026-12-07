@@ -1,34 +1,55 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Banknote, CreditCard, Minus, Plus, Receipt as ReceiptIcon, Search, Smartphone, Trash2 } from "lucide-react";
+import { Banknote, ChevronUp, CreditCard, Minus, Plus, Printer, Receipt as ReceiptIcon, Search, Smartphone, Trash2, UserRound, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useStore } from "@/components/portal/StoreContext";
-import { Receipt } from "@/components/Receipt";
+import { printBill, PrinterChip, useBluetooth } from "@/components/Printer";
+import { Receipt, systemPrint } from "@/components/Receipt";
 import { Badge, Button, Card, errMsg, Input, Modal, PageHeader, toast } from "@/components/ui";
-import { createInvoice, listInvoices, listItems } from "@/lib/api";
+import { connectPrinter } from "@/lib/bt-printer";
+import { createInvoice, listCategories, listInvoices, listItems } from "@/lib/api";
 import { useAsync } from "@/lib/hooks";
-import type { Invoice, Item, Line, PaymentMode } from "@/lib/types";
+import type { Invoice, Item, Line, PaymentMode, Store } from "@/lib/types";
 import { cn, inr, lineFor, lineKey, priceLabel, totals, variantsOf } from "@/lib/utils";
 import { itemEmoji } from "@/components/store/emoji";
 import { itemPhoto } from "@/components/store/photos";
 
+const PAY: [PaymentMode, typeof Banknote, string][] = [["cash", Banknote, "Cash"], ["upi", Smartphone, "UPI"], ["card", CreditCard, "Card"]];
+const count = (ls: Line[]) => ls.reduce((n, l) => n + l.qty, 0);
+
 export default function BillingPage() {
   const { store } = useStore();
   const items = useAsync(() => listItems(store.id), [store.id]);
+  const cats = useAsync(() => listCategories(store.id), [store.id]);
   const invoices = useAsync(() => listInvoices(store.id), [store.id]);
+  const bt = useBluetooth();
   const [q, setQ] = useState("");
+  const [cat, setCat] = useState<string>("all");
   const [lines, setLines] = useState<Line[]>([]);
   const [custom, setCustom] = useState({ name: "", price: "" });
   const [customer, setCustomer] = useState({ name: "", phone: "" });
   const [discount, setDiscount] = useState("");
   const [mode, setMode] = useState<PaymentMode>("cash");
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<"" | "save" | "print">("");
   const [done, setDone] = useState<Invoice | null>(null);
+  const [last, setLast] = useState<Invoice | null>(null);
   const [sizeFor, setSizeFor] = useState<Item | null>(null);
+  const [sheet, setSheet] = useState(false);
 
-  const filtered = useMemo(() => (items.data ?? []).filter((i) => i.available && i.name.toLowerCase().includes(q.toLowerCase())), [items.data, q]);
+  const available = useMemo(() => (items.data ?? []).filter((i) => i.available), [items.data]);
+  const usedCats = useMemo(() => (cats.data ?? []).filter((c) => available.some((i) => i.category_id === c.id)), [cats.data, available]);
+  const filtered = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return available.filter((i) => (s ? i.name.toLowerCase().includes(s) : cat === "all" || i.category_id === cat));
+  }, [available, q, cat]);
+  const inBill = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of lines) if (l.item_id) m.set(l.item_id, (m.get(l.item_id) ?? 0) + l.qty);
+    return m;
+  }, [lines]);
   const t = totals(lines, store.tax_rate, Number(discount) || 0);
+  const n = count(lines);
 
   function add(line: Line) {
     setLines((ls) => {
@@ -42,177 +63,216 @@ export default function BillingPage() {
     if (sizes.length > 1) setSizeFor(it);
     else add(lineFor(it, sizes[0]));
   }
-  const qty = (i: number, d: number) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, qty: Math.max(1, l.qty + d) } : l)));
+  /** One less of this product (the last size added). */
+  function takeOne(it: Item) {
+    setLines((ls) => {
+      let i = -1;
+      ls.forEach((l, k) => l.item_id === it.id && (i = k));
+      if (i < 0) return ls;
+      return ls[i].qty > 1 ? ls.map((l, k) => (k === i ? { ...l, qty: l.qty - 1 } : l)) : ls.filter((_, k) => k !== i);
+    });
+  }
+  /** + / − on a bill line; going below 1 removes it. */
+  const qty = (i: number, d: number) => setLines((ls) => ls.flatMap((l, k) => (k !== i ? [l] : l.qty + d < 1 ? [] : [{ ...l, qty: l.qty + d }])));
+  const remove = (i: number) => setLines((ls) => ls.filter((_, k) => k !== i));
 
-  async function save() {
+  function addCustom() {
+    const price = Number(custom.price);
+    if (!custom.name.trim() || !(price > 0)) return toast.error("Enter a name and price");
+    add({ item_id: null, name: custom.name.trim(), price, qty: 1 });
+    setCustom({ name: "", price: "" });
+  }
+
+  async function save(andPrint: boolean) {
     if (!lines.length) return toast.error("Add at least one item");
-    setSaving(true);
+    setSaving(andPrint ? "print" : "save");
+    // Connect the printer first, while we still have the tap (the browser needs it to show the printer list).
+    let print = andPrint && bt;
+    if (print) {
+      try {
+        print = await connectPrinter();
+      } catch (e) {
+        toast.error(errMsg(e));
+        print = false;
+      }
+    }
     try {
       const inv = await createInvoice({ storeId: store.id, taxRate: store.tax_rate, customerName: customer.name, customerPhone: customer.phone, lines, discount: Number(discount) || 0, paymentMode: mode });
-      setDone(inv);
       setLines([]);
       setCustomer({ name: "", phone: "" });
       setDiscount("");
+      setMode("cash");
+      setSheet(false);
+      setLast(inv);
       invoices.reload();
+      if (print) {
+        await printBill(store, inv, { fallback: () => setDone(inv) });
+      } else setDone(inv); // show the bill to send / print
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
-      setSaving(false);
+      setSaving("");
     }
   }
 
+  const panel = (
+    <BillPanel
+      store={store}
+      lines={lines}
+      qty={qty}
+      remove={remove}
+      clear={() => setLines([])}
+      customer={customer}
+      setCustomer={setCustomer}
+      discount={discount}
+      setDiscount={setDiscount}
+      mode={mode}
+      setMode={setMode}
+      t={t}
+      bt={bt}
+      saving={saving}
+      save={save}
+    />
+  );
+
   return (
     <div>
-      <PageHeader title="Quick Bill" subtitle="Tap products, or type any item and price. No product list needed." />
-      <div className="grid gap-6 xl:grid-cols-[1fr_400px]">
-        <div className="space-y-6">
-          <Card>
-            <p className="mb-3 text-sm font-bold">Add a custom item</p>
-            <form
-              className="flex flex-wrap gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const price = Number(custom.price);
-                if (!custom.name || !(price > 0)) return toast.error("Enter a name and price");
-                add({ item_id: null, name: custom.name, price, qty: 1 });
-                setCustom({ name: "", price: "" });
-              }}
-            >
-              <Input className="min-w-40 flex-1" placeholder="Item or service name" value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} />
-              <Input className="w-28" type="number" min="0" step="0.01" placeholder="₹ Price" value={custom.price} onChange={(e) => setCustom({ ...custom, price: e.target.value })} />
-              <Button type="submit"><Plus className="size-4" /> Add</Button>
-            </form>
-          </Card>
+      <PageHeader title="Quick Bill" subtitle="Tap products to add. Or type any item and price." actions={<PrinterChip />} />
 
-          <Card>
-            <div className="mb-4 flex items-center gap-2">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink/35" />
-                <Input className="pl-9" placeholder="Search products…" value={q} onChange={(e) => setQ(e.target.value)} />
-              </div>
+      {last && (
+        <div className="mb-4 flex items-center gap-2 rounded-2xl bg-emerald-50 px-3 py-2 text-sm ring-1 ring-emerald-200" data-testid="last-bill">
+          <span className="min-w-0 flex-1 truncate font-semibold text-emerald-800">Bill #{last.number} saved · {inr(last.total)}</span>
+          <button onClick={() => setDone(last)} className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200">Send / print</button>
+          <button onClick={() => setLast(null)} className="p-1 text-emerald-700/60" aria-label="Hide"><X className="size-4" /></button>
+        </div>
+      )}
+
+      <div className="grid gap-6 xl:grid-cols-[1fr_400px]">
+        <div className="min-w-0 space-y-4">
+          {/* Search + categories stay on top while scrolling */}
+          <div className="sticky top-16 z-10 -mx-4 space-y-2 bg-mist/95 px-4 py-2 backdrop-blur sm:-mx-8 sm:px-8 xl:static xl:mx-0 xl:bg-transparent xl:p-0 xl:backdrop-blur-none">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink/35" />
+              <Input className="h-11 pl-9 pr-9" placeholder="Search products…" value={q} onChange={(e) => setQ(e.target.value)} data-testid="bill-search" />
+              {q && (
+                <button onClick={() => setQ("")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-ink/40" aria-label="Clear search"><X className="size-4" /></button>
+              )}
             </div>
-            {filtered.length === 0 ? (
-              <p className="py-10 text-center text-sm text-ink/45">{items.data?.length ? "No matches" : "No products yet — add them in Menu & products, or use custom items above."}</p>
-            ) : (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                {filtered.map((it) => (
-                  <motion.button
-                    key={it.id}
-                    whileHover={{ y: -3 }}
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => tap(it)}
-                    className="rounded-2xl border border-ink/5 bg-white p-3 text-left shadow-sm transition hover:border-zpurple-soft hover:shadow-lg hover:shadow-zpurple/10"
+            {usedCats.length > 1 && !q && (
+              <div className="scrollbar-none -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5" data-testid="bill-cats">
+                {[{ id: "all", name: "All" }, ...usedCats].map((c) => (
+                  <button
+                    key={c.id}
+                    onClick={() => setCat(c.id)}
+                    className={cn("shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition", cat === c.id ? "bg-ink text-white" : "bg-white text-ink/65 ring-1 ring-ink/10")}
                   >
-                    {itemPhoto(it) ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={itemPhoto(it)!} alt="" loading="lazy" className="mb-2 h-16 w-full rounded-xl object-cover" />
-                    ) : (
-                      <span className="mb-2 grid h-16 place-items-center rounded-xl bg-zpink-50 text-3xl">{itemEmoji(it.name)}</span>
-                    )}
-                    <p className="truncate text-sm font-semibold">{it.name}</p>
-                    <p className="text-sm font-bold text-zpurple">{priceLabel(it)}</p>
-                  </motion.button>
+                    {c.name}
+                  </button>
                 ))}
               </div>
             )}
-          </Card>
+          </div>
+
+          {/* Any item, typed in */}
+          <form
+            className="flex gap-2 rounded-2xl bg-white p-2 shadow-sm ring-1 ring-ink/5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              addCustom();
+            }}
+            data-testid="custom-form"
+          >
+            <Input className="min-w-0 flex-1 border-0 bg-mist/60" placeholder="Other item (type name)" value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} />
+            <Input className="w-24 border-0 bg-mist/60" type="number" inputMode="decimal" min="0" step="0.01" placeholder="₹ Price" value={custom.price} onChange={(e) => setCustom({ ...custom, price: e.target.value })} />
+            <Button type="submit" className="shrink-0 px-3" aria-label="Add item"><Plus className="size-4" /><span className="hidden sm:inline">Add</span></Button>
+          </form>
+
+          {filtered.length === 0 ? (
+            <p className="rounded-2xl bg-white py-12 text-center text-sm text-ink/45">{available.length ? "No matches" : "No products yet. Add them in Menu & products, or type any item above."}</p>
+          ) : (
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 lg:grid-cols-5 xl:grid-cols-4" data-testid="bill-products">
+              {filtered.map((it) => {
+                const c = inBill.get(it.id) ?? 0;
+                const photo = itemPhoto(it);
+                return (
+                  <div key={it.id} className={cn("relative overflow-hidden rounded-2xl bg-white shadow-sm ring-1 transition", c ? "ring-2 ring-zpurple" : "ring-ink/5")}>
+                    <motion.button whileTap={{ scale: 0.94 }} onClick={() => tap(it)} className="block w-full p-2 text-left" data-testid="bill-product">
+                      {photo ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={photo} alt="" loading="lazy" className="mb-1.5 h-14 w-full rounded-xl object-cover sm:h-16" />
+                      ) : (
+                        <span className="mb-1.5 grid h-14 place-items-center rounded-xl bg-zpink-50 text-2xl sm:h-16 sm:text-3xl">{itemEmoji(it.name)}</span>
+                      )}
+                      <p className="line-clamp-2 min-h-[2.1rem] text-xs font-semibold leading-tight sm:text-sm">{it.name}</p>
+                      <p className="mt-0.5 text-xs font-bold text-zpurple sm:text-sm">{priceLabel(it)}</p>
+                    </motion.button>
+                    {c > 0 && (
+                      <div className="flex items-center justify-between border-t border-zpurple/15 bg-zpink-50">
+                        <button onClick={() => takeOne(it)} className="grid h-9 flex-1 place-items-center text-zpurple active:bg-zpurple/10" aria-label={`One less ${it.name}`} data-testid="tile-minus">
+                          <Minus className="size-4" />
+                        </button>
+                        <span className="min-w-6 text-center text-sm font-extrabold text-zpurple" data-testid="tile-qty">{c}</span>
+                        <button onClick={() => tap(it)} className="grid h-9 flex-1 place-items-center text-zpurple active:bg-zpurple/10" aria-label={`One more ${it.name}`}>
+                          <Plus className="size-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        <Card className="h-fit scroll-mt-20 xl:sticky xl:top-24">
-          <span id="bill-panel" />
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold">Current bill</h2>
-            {lines.length > 0 && (
-              <button onClick={() => setLines([])} className="text-xs font-semibold text-red-500 hover:underline">Clear</button>
-            )}
-          </div>
-          <div className="mt-4 max-h-72 space-y-2 overflow-y-auto">
-            <AnimatePresence initial={false}>
-              {lines.map((l, i) => (
-                <motion.div key={`${l.name}-${i}`} layout initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="flex items-center gap-2 rounded-xl bg-mist/70 p-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">{l.name}</p>
-                    <p className="text-xs text-ink/50">{inr(l.price)} each</p>
-                  </div>
-                  <div className="flex items-center gap-1 rounded-lg bg-white p-0.5">
-                    <button className="rounded p-1 hover:bg-mist" onClick={() => qty(i, -1)}><Minus className="size-3" /></button>
-                    <span className="w-6 text-center text-sm font-bold">{l.qty}</span>
-                    <button className="rounded p-1 hover:bg-mist" onClick={() => qty(i, 1)}><Plus className="size-3" /></button>
-                  </div>
-                  <span className="w-16 text-right text-sm font-bold">{inr(l.price * l.qty)}</span>
-                  <button onClick={() => setLines(lines.filter((_, k) => k !== i))} className="p-1 text-ink/30 hover:text-red-500"><Trash2 className="size-4" /></button>
-                </motion.div>
-              ))}
-            </AnimatePresence>
-            {lines.length === 0 && <p className="rounded-xl border-2 border-dashed border-ink/10 py-10 text-center text-sm text-ink/40">Tap a product or add a custom item</p>}
-          </div>
-
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            <Input placeholder="Customer name" value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} />
-            <Input placeholder="WhatsApp no." value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} />
-          </div>
-
-          <div className="mt-4 space-y-1.5 text-sm">
-            <div className="flex justify-between text-ink/60"><span>Subtotal</span><span>{inr(t.subtotal)}</span></div>
-            <div className="flex items-center justify-between text-ink/60">
-              <span>Discount</span>
-              <Input className="h-8 w-24 text-right" type="number" min="0" placeholder="₹0" value={discount} onChange={(e) => setDiscount(e.target.value)} />
-            </div>
-            <div className="flex justify-between text-ink/60"><span>Tax ({store.tax_rate}%)</span><span>{inr(t.tax)}</span></div>
-            <div className="flex justify-between border-t border-ink/5 pt-2 font-display text-2xl font-bold"><span>Total</span><span className="text-gradient">{inr(t.total)}</span></div>
-          </div>
-
-          <div className="mt-4 grid grid-cols-3 gap-2">
-            {([["cash", Banknote, "Cash"], ["upi", Smartphone, "UPI"], ["card", CreditCard, "Card"]] as const).map(([id, Icon, label]) => (
-              <button key={id} onClick={() => setMode(id)} className={cn("flex flex-col items-center gap-1 rounded-xl border py-2.5 text-xs font-semibold transition", mode === id ? "border-zpurple bg-zpink-50 text-zpurple" : "border-ink/10 text-ink/60 hover:border-zpurple/40")}>
-                <Icon className="size-4" /> {label}
-              </button>
-            ))}
-          </div>
-          <Button size="lg" className="mt-4 w-full" onClick={save} loading={saving}>
-            <ReceiptIcon className="size-4" /> Save bill · {inr(t.total)}
-          </Button>
-        </Card>
+        {/* Computer: bill on the right */}
+        <Card className="hidden h-fit xl:sticky xl:top-24 xl:block">{panel}</Card>
       </div>
 
-      {/* Phone: the bill is below the products, so keep a bar handy at the bottom */}
-      {lines.length > 0 && (
-        <div className="fixed inset-x-3 z-20 xl:hidden" style={{ bottom: "calc(4.5rem + env(safe-area-inset-bottom))" }}>
-          <button
-            onClick={() => document.getElementById("bill-panel")?.scrollIntoView({ behavior: "smooth", block: "start" })}
-            className="flex w-full items-center justify-between rounded-2xl bg-ink px-4 py-3 text-white shadow-2xl"
-            data-testid="bill-bar"
-          >
-            <span className="text-sm font-semibold">{lines.reduce((n, l) => n + l.qty, 0)} item{lines.reduce((n, l) => n + l.qty, 0) > 1 ? "s" : ""} · {inr(t.total)}</span>
-            <span className="rounded-xl bg-brand px-3 py-1.5 text-sm font-bold">View & save ↓</span>
+      {/* Phone / tablet: bar at the bottom opens the bill */}
+      {n > 0 && !sheet && (
+        <div className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 lg:bottom-4 lg:left-[17rem] xl:hidden">
+          <button onClick={() => setSheet(true)} className="flex w-full items-center justify-between gap-3 rounded-2xl bg-ink px-4 py-3 text-white shadow-2xl" data-testid="bill-bar">
+            <span className="text-left">
+              <span className="block text-[11px] font-semibold text-white/60">{n} item{n > 1 ? "s" : ""}</span>
+              <span className="block text-lg font-extrabold leading-tight">{inr(t.total)}</span>
+            </span>
+            <span className="flex items-center gap-1 rounded-xl bg-brand px-4 py-2 text-sm font-bold">View bill <ChevronUp className="size-4" /></span>
           </button>
         </div>
       )}
 
-      <Card className="mt-6">
-        <h2 className="mb-4 font-display text-lg font-bold">Recent bills</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs uppercase tracking-wide text-ink/45">
-                <th className="pb-3">Bill</th><th className="pb-3">Date</th><th className="pb-3">Items</th><th className="pb-3">Payment</th><th className="pb-3 text-right">Total</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-ink/5">
-              {(invoices.data ?? []).slice(0, 15).map((inv) => (
-                <tr key={inv.id} className="cursor-pointer hover:bg-zpink-50/50" onClick={() => setDone(inv)}>
-                  <td className="py-3 font-semibold">#{inv.number}</td>
-                  <td className="py-3 text-ink/55">{new Date(inv.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td>
-                  <td className="max-w-xs truncate py-3 text-ink/55">{inv.lines.map((l) => `${l.qty}× ${l.name}`).join(", ")}</td>
-                  <td className="py-3"><Badge tone={inv.payment_mode === "upi" ? "purple" : inv.payment_mode === "card" ? "blue" : "green"}>{inv.payment_mode}</Badge></td>
-                  <td className="py-3 text-right font-bold">{inr(inv.total)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {invoices.data?.length === 0 && <p className="py-8 text-center text-sm text-ink/45">No bills yet</p>}
-        </div>
-      </Card>
+      <AnimatePresence>
+        {sheet && (
+          <motion.div className="fixed inset-0 z-50 xl:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <div className="absolute inset-0 bg-ink/40" onClick={() => setSheet(false)} />
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              initial={{ y: "100%" }}
+              animate={{ y: 0 }}
+              exit={{ y: "100%" }}
+              transition={{ type: "spring", stiffness: 380, damping: 36 }}
+              drag="y"
+              dragConstraints={{ top: 0, bottom: 0 }}
+              dragElastic={{ top: 0, bottom: 0.6 }}
+              onDragEnd={(_, info) => info.offset.y > 120 && setSheet(false)}
+              className="absolute inset-x-0 bottom-0 mx-auto flex max-h-[92vh] max-w-xl flex-col rounded-t-3xl bg-white shadow-2xl"
+              data-testid="bill-sheet"
+            >
+              <div className="flex shrink-0 cursor-grab items-center justify-between px-5 pb-1 pt-3">
+                <span className="absolute left-1/2 top-2 h-1.5 w-10 -translate-x-1/2 rounded-full bg-ink/15" />
+                <h2 className="mt-2 font-display text-lg font-bold">Bill · {n} item{n === 1 ? "" : "s"}</h2>
+                <button onClick={() => setSheet(false)} className="mt-2 rounded-lg p-1.5 text-ink/50" aria-label="Close"><X className="size-5" /></button>
+              </div>
+              <div className="overflow-y-auto px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]" onPointerDownCapture={(e) => e.stopPropagation()}>
+                {panel}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <RecentBills store={store} invoices={invoices.data ?? []} open={setDone} />
 
       <Modal open={!!sizeFor} onClose={() => setSizeFor(null)} title={sizeFor ? `${sizeFor.name}: choose size` : ""}>
         {sizeFor && (
@@ -238,5 +298,177 @@ export default function BillingPage() {
         {done && <Receipt store={store} invoice={done} />}
       </Modal>
     </div>
+  );
+}
+
+type PanelProps = {
+  store: Store;
+  lines: Line[];
+  qty: (i: number, d: number) => void;
+  remove: (i: number) => void;
+  clear: () => void;
+  customer: { name: string; phone: string };
+  setCustomer: (c: { name: string; phone: string }) => void;
+  discount: string;
+  setDiscount: (d: string) => void;
+  mode: PaymentMode;
+  setMode: (m: PaymentMode) => void;
+  t: { subtotal: number; tax: number; total: number };
+  bt: boolean;
+  saving: "" | "save" | "print";
+  save: (andPrint: boolean) => void;
+};
+
+/** The current bill: lines, customer, discount, payment and the save buttons. */
+function BillPanel({ store, lines, qty, remove, clear, customer, setCustomer, discount, setDiscount, mode, setMode, t, bt, saving, save }: PanelProps) {
+  const [showCustomer, setShowCustomer] = useState(false);
+  return (
+    <div data-testid="bill-panel">
+      <div className="hidden items-center justify-between xl:flex">
+        <h2 className="font-display text-lg font-bold">Current bill</h2>
+        {lines.length > 0 && <button onClick={clear} className="text-xs font-semibold text-red-500 hover:underline">Clear all</button>}
+      </div>
+
+      <div className="mt-3 space-y-2 xl:max-h-80 xl:overflow-y-auto">
+        <AnimatePresence initial={false}>
+          {lines.map((l, i) => (
+            <motion.div key={l.item_id ? lineKey(l) : `c-${i}-${l.name}`} layout initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="flex items-center gap-2 rounded-2xl bg-mist/70 p-2" data-testid="bill-line">
+              <div className="min-w-0 flex-1 pl-1">
+                <p className="text-sm font-semibold leading-snug">{l.name}</p>
+                <p className="text-xs text-ink/50">{inr(l.price)} × {l.qty} = <b className="text-ink/80">{inr(l.price * l.qty)}</b></p>
+              </div>
+              <div className="flex items-center rounded-xl bg-white shadow-sm ring-1 ring-ink/5">
+                <button className="grid size-10 place-items-center rounded-l-xl text-ink/70 active:bg-mist" onClick={() => qty(i, -1)} aria-label="One less" data-testid="line-minus">
+                  <Minus className="size-4" />
+                </button>
+                <span className="w-7 text-center text-base font-extrabold tabular-nums">{l.qty}</span>
+                <button className="grid size-10 place-items-center rounded-r-xl text-zpurple active:bg-mist" onClick={() => qty(i, 1)} aria-label="One more" data-testid="line-plus">
+                  <Plus className="size-4" />
+                </button>
+              </div>
+              <button onClick={() => remove(i)} className="grid size-10 place-items-center rounded-xl text-ink/35 active:bg-red-50 hover:text-red-500" aria-label={`Remove ${l.name}`} data-testid="line-remove">
+                <Trash2 className="size-4" />
+              </button>
+            </motion.div>
+          ))}
+        </AnimatePresence>
+        {lines.length === 0 && <p className="rounded-2xl border-2 border-dashed border-ink/10 py-10 text-center text-sm text-ink/40">Tap a product or type an item</p>}
+      </div>
+      {lines.length > 0 && (
+        <button onClick={clear} className="mt-2 text-xs font-semibold text-red-500 xl:hidden" data-testid="bill-clear">Clear all</button>
+      )}
+
+      <div className="mt-4 space-y-2 text-sm">
+        <div className="flex justify-between text-ink/60"><span>Subtotal</span><span className="tabular-nums">{inr(t.subtotal)}</span></div>
+        <div className="flex items-center justify-between text-ink/60">
+          <span>Discount (₹)</span>
+          <Input className="h-9 w-24 text-right" type="number" inputMode="decimal" min="0" placeholder="0" value={discount} onChange={(e) => setDiscount(e.target.value)} data-testid="bill-discount" />
+        </div>
+        {store.tax_rate > 0 && <div className="flex justify-between text-ink/60"><span>Tax ({store.tax_rate}%)</span><span className="tabular-nums">{inr(t.tax)}</span></div>}
+        <div className="flex justify-between border-t border-ink/5 pt-2 font-display text-2xl font-bold"><span>Total</span><span className="text-gradient tabular-nums">{inr(t.total)}</span></div>
+      </div>
+
+      {showCustomer || customer.name || customer.phone ? (
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <Input placeholder="Customer name" value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} />
+          <Input type="tel" inputMode="tel" placeholder="WhatsApp no." value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} />
+        </div>
+      ) : (
+        <button onClick={() => setShowCustomer(true)} className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-zpurple" data-testid="add-customer">
+          <UserRound className="size-3.5" /> Add customer name / number (optional)
+        </button>
+      )}
+
+      <div className="mt-4 grid grid-cols-3 gap-2">
+        {PAY.map(([id, Icon, label]) => (
+          <button key={id} onClick={() => setMode(id)} className={cn("flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-sm font-semibold transition", mode === id ? "border-zpurple bg-zpink-50 text-zpurple" : "border-ink/10 text-ink/60 hover:border-zpurple/40")} data-testid={`pay-${id}`}>
+            <Icon className="size-4" /> {label}
+          </button>
+        ))}
+      </div>
+
+      {bt ? (
+        <div className="mt-4 grid grid-cols-[1fr_auto] gap-2">
+          <Button size="lg" className="w-full" onClick={() => save(true)} loading={saving === "print"} disabled={!!saving || !lines.length} data-testid="save-print">
+            <Printer className="size-4" /> Save & print · {inr(t.total)}
+          </Button>
+          <Button size="lg" variant="secondary" onClick={() => save(false)} loading={saving === "save"} disabled={!!saving || !lines.length} data-testid="save-bill">
+            Save
+          </Button>
+        </div>
+      ) : (
+        <Button size="lg" className="mt-4 w-full" onClick={() => save(false)} loading={saving === "save"} disabled={!!saving || !lines.length} data-testid="save-bill">
+          <ReceiptIcon className="size-4" /> Save bill · {inr(t.total)}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function RecentBills({ store, invoices, open }: { store: Store; invoices: Invoice[]; open: (inv: Invoice) => void }) {
+  const [busy, setBusy] = useState("");
+  async function reprint(inv: Invoice) {
+    setBusy(inv.id);
+    try {
+      await printBill(store, inv, { fallback: () => systemPrint(store, inv, false) });
+    } finally {
+      setBusy("");
+    }
+  }
+  const list = invoices.slice(0, 15);
+  const time = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  return (
+    <Card className="mt-6">
+      <h2 className="mb-3 font-display text-lg font-bold">Recent bills</h2>
+      {/* Phone: simple list */}
+      <div className="divide-y divide-ink/5 md:hidden" data-testid="recent-list">
+        {list.map((inv) => (
+          <div key={inv.id} className="flex items-center gap-2 py-2.5">
+            <button onClick={() => open(inv)} className="min-w-0 flex-1 text-left">
+              <p className="text-sm font-bold">#{inv.number} · {inr(inv.total)} <span className="ml-1 text-[10px] font-bold uppercase text-ink/40">{inv.payment_mode}</span></p>
+              <p className="truncate text-xs text-ink/50">{time(inv.created_at)} · {inv.lines.map((l) => `${l.qty}× ${l.name}`).join(", ")}</p>
+            </button>
+            <button onClick={() => reprint(inv)} disabled={busy === inv.id} className="grid size-10 shrink-0 place-items-center rounded-xl bg-mist text-ink/70 disabled:opacity-50" aria-label={`Print bill ${inv.number}`} data-testid="reprint">
+              <Printer className={cn("size-4", busy === inv.id && "animate-pulse")} />
+            </button>
+          </div>
+        ))}
+      </div>
+      {/* Computer: table */}
+      <div className="hidden overflow-x-auto md:block">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs uppercase tracking-wide text-ink/45">
+              <th className="pb-3">Bill</th><th className="pb-3">Date</th><th className="pb-3">Items</th><th className="pb-3">Payment</th><th className="pb-3 text-right">Total</th><th className="pb-3" />
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-ink/5">
+            {list.map((inv) => (
+              <tr key={inv.id} className="cursor-pointer hover:bg-zpink-50/50" onClick={() => open(inv)}>
+                <td className="py-3 font-semibold">#{inv.number}</td>
+                <td className="py-3 text-ink/55">{time(inv.created_at)}</td>
+                <td className="max-w-xs truncate py-3 text-ink/55">{inv.lines.map((l) => `${l.qty}× ${l.name}`).join(", ")}</td>
+                <td className="py-3"><Badge tone={inv.payment_mode === "upi" ? "purple" : inv.payment_mode === "card" ? "blue" : "green"}>{inv.payment_mode}</Badge></td>
+                <td className="py-3 text-right font-bold">{inr(inv.total)}</td>
+                <td className="py-3 pl-2 text-right">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      reprint(inv);
+                    }}
+                    disabled={busy === inv.id}
+                    className="rounded-lg p-2 text-ink/50 hover:bg-mist hover:text-ink"
+                    aria-label={`Print bill ${inv.number}`}
+                  >
+                    <Printer className="size-4" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {invoices.length === 0 && <p className="py-8 text-center text-sm text-ink/45">No bills yet</p>}
+    </Card>
   );
 }
