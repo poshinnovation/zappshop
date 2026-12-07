@@ -1,0 +1,44 @@
+plugins { id 'com.android.application' }
+
+// Signing key lives OUTSIDE the code folder (never in git). See D:/zappshop-keys/.
+def keyFile = file(System.getenv("ZAPPSHOP_KEYSTORE_PROPS") ?: "D:/zappshop-keys/keystore.properties")
+def keyProps = new Properties()
+if (keyFile.exists()) keyFile.withInputStream { keyProps.load(it) }
+
+android {
+    namespace 'com.zappshop.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.zappshop.app'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        release {
+            if (keyFile.exists()) {
+                storeFile file(keyProps['storeFile'])
+                storePassword keyProps['storePassword']
+                keyAlias keyProps['keyAlias']
+                keyPassword keyProps['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keyFile.exists()) signingConfig signingConfigs.release
+        }
+    }
+
+    buildFeatures { buildConfig true }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

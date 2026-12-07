@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Bell, BellOff, ChefHat, Download, EllipsisVertical, Loader2, Lock, Share, SquarePlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { isIOS, isStandalone, pushSupported } from "@/lib/push";
+import { APK_URL, isNativeApp } from "@/lib/native";
 import { cn } from "@/lib/utils";
 
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice?: Promise<{ outcome: "accepted" | "dismissed" }> };
@@ -22,11 +23,13 @@ const APP_NAME: Record<AppKind, string> = { kitchen: "Kitchen", owner: "ZappShop
  * never missed. The button shows until the kitchen runs as the installed app.
  */
 export function useInstall(app: AppKind = "kitchen") {
-  const [s, setS] = useState({ standalone: true, ios: false, evt: null as InstallEvent | null, installed: false });
+  const [s, setS] = useState({ standalone: true, ios: false, evt: null as InstallEvent | null, installed: false, android: false });
   useEffect(() => {
     const read = () =>
       setS({
-        standalone: isStandalone(),
+        // Inside the ZappShop Android app there's nothing to install.
+        standalone: isStandalone() || isNativeApp(),
+        android: /Android/i.test(navigator.userAgent),
         ios: isIOS(),
         evt: window.__zsInstall ?? null,
         installed: localStorage.getItem(INSTALLED_KEY[app]) === "1",
@@ -77,6 +80,15 @@ export function InstallBanner({ app = "kitchen" }: { app?: AppKind }) {
   const ins = useInstall(app);
   const [help, setHelp] = useState(false);
   if (!ins.show) return null;
+  // Android: offer the real ZappShop app (prints to any Bluetooth printer).
+  if (ins.android)
+    return (
+      <a href={APK_URL} download className="flex w-full items-center gap-3 bg-gradient-to-r from-zpurple-deep to-zpurple px-4 py-2.5 text-left text-white sm:hidden" data-testid="apk-banner">
+        <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-white/15"><Download className="size-4" /></span>
+        <span className="min-w-0 flex-1 text-sm leading-tight"><b>Get the ZappShop Android app</b><span className="block text-xs text-white/70">Prints instantly to your Bluetooth printer</span></span>
+        <span className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-zpurple">Download</span>
+      </a>
+    );
   return (
     <>
       <button

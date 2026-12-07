@@ -10,6 +10,7 @@
  */
 import { create } from "zustand";
 import type { PaperWidth } from "./escpos";
+import { isNativeApp, native, nativeCall, pairedDevices, toBase64, type PairedDevice } from "./native";
 
 /* Minimal Web Bluetooth types (not in TypeScript's DOM library). */
 type Char = {
@@ -46,12 +47,13 @@ const SERVICES = [
 const PREFERRED = ["00002af1", "bef8d6c9", "49535343-8841", "0000ff02", "0000ffe1", "0000ae01", "0000fff2", "6e400002"];
 
 const SAVED = "zappshop-printer";
-type Saved = { id?: string; name?: string; width: PaperWidth; auto?: boolean };
+/** id = Web Bluetooth device id · native = Bluetooth address of a paired printer (Android app). */
+type Saved = { id?: string; native?: string; name?: string; width: PaperWidth; auto?: boolean };
 
 function readSaved(): Saved {
   try {
     const s = JSON.parse(localStorage.getItem(SAVED) || "{}");
-    return { id: s.id, name: s.name, width: s.width === 80 ? 80 : 58, auto: !!s.auto };
+    return { id: s.id, native: s.native, name: s.name, width: s.width === 80 ? 80 : 58, auto: !!s.auto };
   } catch {
     return { width: 58 };
   }
@@ -64,8 +66,27 @@ const bt = (): BT | null => (typeof navigator !== "undefined" && (navigator as u
 
 /** Can this browser talk to a Bluetooth printer at all? */
 export function bluetoothSupported() {
+  if (isNativeApp()) return true;
   return !!bt() && typeof window !== "undefined" && window.isSecureContext;
 }
+
+/* ---------- Android app: pick one of the phone's paired printers ---------- */
+type Picker = { open: boolean; devices: PairedDevice[]; resolve?: (d: PairedDevice | null) => void };
+/** The "Choose your printer" list (shown by NativePrinterPicker). */
+export const useNativePicker = create<Picker>(() => ({ open: false, devices: [] }));
+function pickNative(): Promise<PairedDevice | null> {
+  return new Promise((resolve) => useNativePicker.setState({ open: true, devices: pairedDevices(), resolve }));
+}
+/** Called by the picker. */
+export function choosePairedPrinter(d: PairedDevice | null) {
+  const { resolve } = useNativePicker.getState();
+  useNativePicker.setState({ open: false, resolve: undefined });
+  resolve?.(d);
+}
+export function refreshPaired() {
+  useNativePicker.setState({ devices: pairedDevices() });
+}
+let nativeAddr = "";
 
 type State = {
   status: "idle" | "connecting" | "connected" | "printing";
@@ -128,7 +149,8 @@ export function loadPrinter() {
   if (loaded || typeof window === "undefined") return;
   loaded = true;
   const s = readSaved();
-  set({ width: s.width, name: s.name ?? "", remembered: !!s.id, autoPrint: !!s.auto });
+  set({ width: s.width, name: s.name ?? "", remembered: !!(s.id || s.native), autoPrint: !!s.auto });
+  if (s.native) nativeAddr = s.native;
 }
 
 export function setAutoPrint(auto: boolean) {
@@ -143,7 +165,7 @@ let queue: Promise<unknown> = Promise.resolve();
  */
 export function printInBackground(make: (width: PaperWidth) => Uint8Array): Promise<boolean> {
   const run = async () => {
-    if (!readSaved().id && !char) throw new Error("Connect the printer first (Printer button at the top).");
+    if (!readSaved().id && !readSaved().native && !char) throw new Error("Connect the printer first (Printer button at the top).");
     skipRemembered = false; // no tap here, so always try the saved printer
     return printBytes(make);
   };
@@ -226,7 +248,40 @@ async function reconnectRemembered(my: number): Promise<boolean> {
   }
 }
 
+/** Android app: make sure Bluetooth is allowed and on, then use the saved printer or ask which one. */
+async function connectNative(pick: boolean, my: number): Promise<boolean> {
+  const n = native()!;
+  if (n.state() === "noperm") {
+    step("Allow Bluetooth for ZappShop…");
+    await withTimeout(nativeCall((id) => n.requestBluetooth(id)), 120000, "No answer to the Bluetooth question.");
+    check(my);
+  }
+  const st = n.state();
+  if (st === "none") throw new Error("This phone has no Bluetooth.");
+  if (st === "noperm") throw new Error("Please allow 'Nearby devices' for ZappShop, then tap Print again.");
+  if (st === "off") {
+    n.enableBluetooth();
+    throw new Error("Turn on Bluetooth, then tap Print again.");
+  }
+  const saved = readSaved();
+  if (!pick && saved.native) {
+    nativeAddr = saved.native;
+    set({ status: "connected", name: saved.name ?? "Printer", remembered: true });
+    return true;
+  }
+  step("Choose your printer…");
+  const d = await withTimeout(pickNative(), 600000, "No printer was chosen.");
+  check(my);
+  if (!d) return false;
+  log(`chose paired ${d.name}`);
+  nativeAddr = d.address;
+  writeSaved({ width: saved.width, auto: saved.auto, native: d.address, name: d.name });
+  set({ status: "connected", name: d.name, remembered: true });
+  return true;
+}
+
 async function connectInner(pick: boolean, my: number): Promise<boolean> {
+  if (isNativeApp()) return connectNative(pick, my);
   const b = bt();
   if (!b || !bluetoothSupported()) throw new Error("This browser can't use Bluetooth. Use Chrome on Android, or Bluefy on iPhone.");
   if (!pick && char && device?.gatt?.connected) return true;
@@ -281,14 +336,17 @@ export function cancelPrint() {
   job++;
   log("cancelled by user");
   for (const stop of [...waiting]) stop(new Cancelled());
+  if (useNativePicker.getState().open) choosePairedPrinter(null);
   try { device?.gatt?.disconnect(); } catch { /* ignore */ }
   char = null;
-  set({ status: "idle", step: "", progress: 0 });
+  set({ status: nativeAddr ? "connected" : "idle", step: "", progress: 0 });
 }
 
 export function forgetPrinter() {
   cancelPrint();
   device = null;
+  nativeAddr = "";
+  try { native()?.disconnect(); } catch { /* ignore */ }
   skipRemembered = false;
   writeSaved({ width: readSaved().width, auto: readSaved().auto });
   set({ name: "", remembered: false });
@@ -300,6 +358,15 @@ export function forgetPrinter() {
  * to answer), else normal writes with a time limit on each piece.
  */
 async function send(data: Uint8Array, my: number) {
+  if (isNativeApp()) {
+    if (!nativeAddr) throw new Error("Choose your printer first.");
+    log(`sending ${data.length} bytes (paired printer)`);
+    set({ progress: 30 });
+    await withTimeout(nativeCall((id) => native()!.print(id, nativeAddr, toBase64(data))), 30000, "The printer didn't answer. Check it's switched on, then tap Print again.");
+    check(my);
+    set({ progress: 100 });
+    return;
+  }
   if (!char) throw new Error("Printer not connected.");
   const c = char;
   const noResp = c.properties.writeWithoutResponse && !!c.writeValueWithoutResponse;
@@ -338,6 +405,7 @@ export async function printBytes(make: (width: PaperWidth) => Uint8Array): Promi
       await send(make(usePrinter.getState().width), my);
     } catch (e) {
       if (e instanceof Cancelled) throw e;
+      if (isNativeApp()) throw e; // the app already reconnects and retries once
       // Dropped in the middle (printer slept)? Reconnect once and try again.
       log(`send failed: ${why(e)}; reconnecting`);
       skipRemembered = false;
@@ -361,6 +429,6 @@ export async function printBytes(make: (width: PaperWidth) => Uint8Array): Promi
     log(`print error: ${why(e)}`);
     throw e;
   } finally {
-    if (my === job) set({ status: char ? "connected" : "idle", step: "", progress: 0 });
+    if (my === job) set({ status: char || nativeAddr ? "connected" : "idle", step: "", progress: 0 });
   }
 }

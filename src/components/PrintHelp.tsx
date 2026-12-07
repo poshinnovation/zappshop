@@ -6,10 +6,11 @@
  * Kept small and separate so every page can mount it cheaply.
  */
 import { AnimatePresence, motion } from "framer-motion";
-import { Bluetooth, Copy, Loader2, Printer, Smartphone } from "lucide-react";
+import { Bluetooth, Copy, Download, Loader2, Printer, RefreshCw, Settings2, Smartphone } from "lucide-react";
 import { create } from "zustand";
 import { Button, Modal, toast } from "@/components/ui";
-import { cancelPrint, usePrinter } from "@/lib/bt-printer";
+import { cancelPrint, choosePairedPrinter, refreshPaired, useNativePicker, usePrinter } from "@/lib/bt-printer";
+import { APK_URL, native } from "@/lib/native";
 
 const BLUEFY = "https://apps.apple.com/app/id1492822055";
 
@@ -63,13 +64,17 @@ function AndroidHelp({ fallback, close }: { fallback?: () => void; close: () => 
           <>You&apos;re using <b>{name}</b>. It can&apos;t connect to Bluetooth printers. <b>Chrome</b> can, and it prints straight away.</>
         )}
       </p>
+      <a href={APK_URL} download className="block" data-testid="get-android-app">
+        <Button size="lg" className="w-full"><Download className="size-4" /> Get the ZappShop Android app</Button>
+      </a>
+      <p className="-mt-2 text-center text-xs text-ink/50">Best choice: prints instantly to any Bluetooth printer, like Zomato.</p>
       {isChrome ? (
         <a href={CHROME_PLAY} target="_blank" rel="noreferrer" className="block">
-          <Button size="lg" className="w-full">Update Chrome</Button>
+          <Button size="lg" variant="secondary" className="w-full">Or update Chrome</Button>
         </a>
       ) : (
         <a href={chromeLink()} className="block" data-testid="open-in-chrome">
-          <Button size="lg" className="w-full">Open in Chrome</Button>
+          <Button size="lg" variant="secondary" className="w-full">Or open in Chrome</Button>
         </a>
       )}
       <ol className="list-decimal space-y-1 pl-5 text-ink/65">
@@ -189,5 +194,54 @@ export function PrintStatus() {
         </motion.div>
       )}
     </AnimatePresence>
+  );
+}
+
+/** Android app: "Choose your printer" from the phone's paired Bluetooth devices. */
+export function NativePrinterPicker() {
+  const { open, devices } = useNativePicker();
+  const printers = devices.filter((d) => d.printer);
+  const others = devices.filter((d) => !d.printer);
+  const row = (d: { name: string; address: string }, hot: boolean) => (
+    <button
+      key={d.address}
+      onClick={() => choosePairedPrinter(devices.find((x) => x.address === d.address) ?? null)}
+      className={`flex w-full items-center gap-3 rounded-2xl p-3 text-left ring-1 transition ${hot ? "bg-zpink-50 ring-zpurple/30" : "bg-white ring-ink/10"}`}
+      data-testid="paired-device"
+    >
+      <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${hot ? "bg-zpurple text-white" : "bg-mist text-ink/50"}`}>
+        {hot ? <Printer className="size-5" /> : <Bluetooth className="size-5" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-bold">{d.name}</span>
+        <span className="block text-xs text-ink/45">{d.address}</span>
+      </span>
+    </button>
+  );
+  return (
+    <Modal open={open} onClose={() => choosePairedPrinter(null)} title="Choose your printer">
+      <div className="space-y-3 text-sm" data-testid="native-picker">
+        {devices.length === 0 ? (
+          <div className="rounded-2xl bg-amber-50 p-4 text-amber-900">
+            <p className="font-bold">No paired printer yet</p>
+            <p className="mt-1">Switch the printer on, then tap <b>Pair a printer</b>. Find it in the list (e.g. &quot;pocketPOS lite&quot;) and pair it. If it asks for a PIN, try <b>0000</b> or <b>1234</b>. Then come back and tap <b>Refresh</b>.</p>
+          </div>
+        ) : (
+          <>
+            {printers.map((d) => row(d, true))}
+            {others.length > 0 && <p className="pt-1 text-xs font-bold uppercase tracking-wide text-ink/40">{printers.length ? "Other paired devices" : "Paired devices: tap your printer"}</p>}
+            {others.map((d) => row(d, false))}
+          </>
+        )}
+        <div className="grid grid-cols-2 gap-2 pt-1">
+          <Button variant="secondary" onClick={() => native()?.openBluetoothSettings()} data-testid="pair-printer">
+            <Settings2 className="size-4" /> Pair a printer
+          </Button>
+          <Button variant="secondary" onClick={refreshPaired} data-testid="refresh-paired">
+            <RefreshCw className="size-4" /> Refresh
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }

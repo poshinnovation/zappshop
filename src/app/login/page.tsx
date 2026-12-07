@@ -55,6 +55,12 @@ export default function LoginPage() {
           Create your store
         </Link>
       </p>
+      <p className="mt-2 text-center text-sm text-ink/55">
+        Kitchen staff?{" "}
+        <Link href="/kitchen" className="font-semibold text-zpurple hover:underline" data-testid="kitchen-link">
+          Open the kitchen screen
+        </Link>
+      </p>
 
       {IS_DEMO && (
         <div className="mt-8 rounded-2xl border border-zpurple-soft/60 bg-white p-5">

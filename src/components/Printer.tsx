@@ -1,11 +1,12 @@
 "use client";
 
-import { Bluetooth, BluetoothSearching, Check, Printer as PrinterIcon } from "lucide-react";
+import { Bluetooth, BluetoothSearching, Check, Download, Printer as PrinterIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { isAndroid, isIOS, openPrintHelp } from "@/components/PrintHelp";
 import { Button, errMsg, Modal, toast } from "@/components/ui";
 import { bluetoothSupported, connectPrinter, forgetPrinter, loadPrinter, printBytes, printerLog, printInBackground, setAutoPrint, setPaperWidth, usePrinter } from "@/lib/bt-printer";
 import { kotBytes, receiptBytes, testPageBytes } from "@/lib/escpos";
+import { APK_URL, isNativeApp } from "@/lib/native";
 import type { Invoice, Order, Store } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -30,7 +31,7 @@ export async function printBill(store: Store, inv: Invoice, opts: { draft?: bool
   try {
     const done = await printBytes((width) => receiptBytes(store, inv, { draft: opts.draft, title: opts.title, width }));
     if (done) toast.success("Printed ✓");
-    else if (!usePrinter.getState().remembered) toast.error("Printer not in the list? Many printers use old-style Bluetooth, which websites can't use. Use 'Other ways to print' or send the bill on WhatsApp.");
+    else if (!usePrinter.getState().remembered && !isNativeApp()) toast.error("Printer not in the list? Get the ZappShop Android app (Printer button → Get the app). It prints to every Bluetooth printer.");
   } catch (e) {
     toast.error(errMsg(e));
   }
@@ -103,6 +104,8 @@ export function PrinterSettings({ open, onClose, kitchen }: { open: boolean; onC
   const { status, name, width, remembered, autoPrint } = usePrinter();
   const on = status === "connected" || status === "printing";
   const [busy, setBusy] = useState(false);
+  const app = isNativeApp();
+  const android = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
 
   async function connect(pick: boolean) {
     setBusy(true);
@@ -140,7 +143,7 @@ export function PrinterSettings({ open, onClose, kitchen }: { open: boolean; onC
 
         <div className="grid grid-cols-2 gap-2">
           <Button onClick={() => connect(true)} loading={busy && status === "connecting"} data-testid="printer-connect">
-            <BluetoothSearching className="size-4" /> {remembered ? "Change printer" : "Find printer"}
+            <BluetoothSearching className="size-4" /> {remembered ? "Change printer" : app ? "Choose printer" : "Find printer"}
           </Button>
           <Button variant="secondary" onClick={test} disabled={busy} data-testid="printer-test">
             <PrinterIcon className="size-4" /> Test print
@@ -173,13 +176,27 @@ export function PrinterSettings({ open, onClose, kitchen }: { open: boolean; onC
           </div>
         </div>
 
-        <div className="rounded-2xl bg-zpink-50/60 p-4 text-xs leading-relaxed text-ink/65">
-          <p className="mb-1 font-bold text-ink/80">First time?</p>
-          1. Switch the printer on and turn on Bluetooth on this phone.<br />
-          2. Tap <b>Find printer</b> and choose it from the list (e.g. &quot;pocketPOS lite&quot;). No pairing in phone settings needed.<br />
-          3. Tap <b>Test print</b>. Done. After this, the <b>Print</b> button prints straight away.
-          <p className="mt-2">Not in the list? Your printer may only have old-style Bluetooth. Use <b>Other ways to print</b> on the bill instead.</p>
-        </div>
+        {app ? (
+          <div className="rounded-2xl bg-zpink-50/60 p-4 text-xs leading-relaxed text-ink/65" data-testid="native-steps">
+            <p className="mb-1 font-bold text-ink/80">First time?</p>
+            1. Switch the printer on. Pair it once in phone <b>Settings → Bluetooth</b> (PIN 0000 or 1234), like for Zomato or Swiggy.<br />
+            2. Tap <b>Choose printer</b> and pick it (e.g. &quot;pocketPOS lite&quot;). If asked, allow <b>Nearby devices</b>.<br />
+            3. Tap <b>Test print</b>. Done. After this, <b>Print</b> prints instantly.
+          </div>
+        ) : (
+          <div className="rounded-2xl bg-zpink-50/60 p-4 text-xs leading-relaxed text-ink/65">
+            <p className="mb-1 font-bold text-ink/80">First time?</p>
+            1. Switch the printer on and turn on Bluetooth on this phone.<br />
+            2. Tap <b>Find printer</b> and choose it from the list (e.g. &quot;pocketPOS lite&quot;).<br />
+            3. Tap <b>Test print</b>. Done. After this, the <b>Print</b> button prints straight away.
+          </div>
+        )}
+        {!app && android && (
+          <a href={APK_URL} download className="block rounded-2xl bg-ink p-4 text-white" data-testid="settings-get-app">
+            <span className="flex items-center gap-2 font-bold"><Download className="size-4" /> Printer not in the list? Get the Android app</span>
+            <span className="mt-1 block text-xs text-white/70">The ZappShop app prints to every Bluetooth printer, including old-style ones, instantly, like Zomato.</span>
+          </a>
+        )}
 
         <button
           onClick={async () => {
