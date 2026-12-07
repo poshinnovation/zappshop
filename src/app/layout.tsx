@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans, Playfair_Display, Space_Grotesk } from "next/font/google";
 import { Toaster } from "@/components/ui";
+import { PrintHelp } from "@/components/PrintHelp";
 import { KEYWORDS, SITE } from "@/lib/site";
 import "./globals.css";
 
@@ -55,6 +56,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         {children}
         <Toaster />
+        <PrintHelp />
       </body>
     </html>
   );

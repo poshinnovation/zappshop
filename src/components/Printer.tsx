@@ -2,6 +2,7 @@
 
 import { Bluetooth, BluetoothSearching, Check, Printer as PrinterIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { isIOS, openPrintHelp } from "@/components/PrintHelp";
 import { Button, errMsg, Modal, toast } from "@/components/ui";
 import { bluetoothSupported, connectPrinter, forgetPrinter, loadPrinter, printBytes, setPaperWidth, usePrinter } from "@/lib/bt-printer";
 import { receiptBytes, testPageBytes } from "@/lib/escpos";
@@ -25,7 +26,7 @@ export function useBluetooth() {
  * Must be called from a tap.
  */
 export async function printBill(store: Store, inv: Invoice, opts: { draft?: boolean; title?: string; fallback: () => void }) {
-  if (!bluetoothSupported()) return opts.fallback();
+  if (!bluetoothSupported()) return isIOS() ? openPrintHelp(opts.fallback) : opts.fallback();
   try {
     const done = await printBytes((width) => receiptBytes(store, inv, { draft: opts.draft, title: opts.title, width }));
     if (done) toast.success("Printed ✓");
@@ -39,6 +40,17 @@ export function PrinterChip({ className }: { className?: string }) {
   const ok = useBluetooth();
   const { status, name, remembered } = usePrinter();
   const [open, setOpen] = useState(false);
+  const [ios, setIos] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only check
+    setIos(isIOS());
+  }, []);
+  if (!ok && ios)
+    return (
+      <button onClick={() => openPrintHelp()} className={cn("inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-ink/70 ring-1 ring-ink/10", className)} data-testid="printer-chip-ios">
+        <PrinterIcon className="size-3.5" /> Bluetooth printer
+      </button>
+    );
   if (!ok) return null;
   const on = status === "connected" || status === "printing";
   return (
