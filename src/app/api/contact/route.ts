@@ -4,11 +4,11 @@ import { BUSINESS } from "@/lib/legal";
 import { SITE } from "@/lib/site";
 
 /**
- * Contact form → email to BUSINESS.email (via FormSubmit, no account needed)
- * and a backup copy in Supabase table contact_messages (supabase/013).
+ * Contact form → email to BUSINESS.email, plus a backup copy in Supabase
+ * table contact_messages (supabase/013).
  *
- * FormSubmit: the very first message sends an "Activate form" email to
- * BUSINESS.email. Click Activate once; after that every query arrives there.
+ * Email goes out through the info@ Gmail account (GMAIL_APP_PASSWORD in
+ * Vercel); if that isn't set or fails, FormSubmit (already activated) is tried.
  */
 
 const clean = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -51,7 +51,50 @@ export async function POST(req: Request) {
 
 type Msg = { name: string; email: string; phone: string; business: string; topic: string; message: string };
 
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ");
+
 async function sendEmail(m: Msg) {
+  return (await sendViaGmail(m)) || (await sendViaFormSubmit(m));
+}
+
+/**
+ * Main route: send from the info@zappshop.com Google Workspace mailbox itself.
+ * Needs Vercel env GMAIL_APP_PASSWORD (a Google "App password" for that account).
+ */
+async function sendViaGmail(m: Msg) {
+  const pass = process.env.GMAIL_APP_PASSWORD?.replace(/\s/g, "");
+  if (!pass) return false;
+  const user = process.env.GMAIL_USER || BUSINESS.email;
+  try {
+    const { createTransport } = await import("nodemailer");
+    const transport = createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user, pass } });
+    const fields: [string, string][] = [
+      ["Name", m.name],
+      ["Email", m.email || "—"],
+      ["Phone", m.phone || "—"],
+      ["Business", m.business || "—"],
+      ["Topic", m.topic],
+    ];
+    await transport.sendMail({
+      from: `"ZappShop Website" <${user}>`,
+      to: BUSINESS.email,
+      ...(m.email ? { replyTo: `"${oneLine(m.name).replace(/"/g, "")}" <${m.email}>` } : {}),
+      subject: oneLine(`ZappShop enquiry: ${m.topic} — ${m.name}`),
+      text: `${fields.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nMessage:\n${m.message}`,
+      html: `<table cellpadding="6" style="border-collapse:collapse;font-family:sans-serif;font-size:14px">${fields
+        .map(([k, v]) => `<tr><td style="color:#64748b"><b>${k}</b></td><td>${esc(v)}</td></tr>`)
+        .join("")}</table><p style="font-family:sans-serif;font-size:14px;white-space:pre-wrap;margin-top:16px">${esc(m.message)}</p>`,
+    });
+    return true;
+  } catch (e) {
+    console.error("contact: Gmail send failed", e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
+/** Backup route (no setup, but their servers are sometimes down). */
+async function sendViaFormSubmit(m: Msg) {
   try {
     const res = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(BUSINESS.email)}`, {
       method: "POST",
@@ -73,7 +116,7 @@ async function sendEmail(m: Msg) {
         Topic: m.topic,
         Message: m.message,
       }),
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(8000),
     });
     const data = (await res.json().catch(() => ({}))) as { success?: string | boolean };
     return res.ok && String(data.success) !== "false";
