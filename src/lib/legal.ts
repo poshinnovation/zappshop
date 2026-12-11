@@ -8,8 +8,10 @@ export const BUSINESS = {
   legalName: "Sandeep Kaur",
   /** Brand customers see. */
   brand: "ZappShop",
-  email: "sandeepkaurofficial99@gmail.com",
-  phone: "+91 78885 30243",
+  email: "info@zappshop.com",
+  phone: "+91 73408 65887",
+  /** WhatsApp number in international format, digits only (used for wa.me chat links). */
+  whatsapp: "917340865887",
   address: "House No. 1180, Guru Nanak Colony, Jalandhar Road, Batala, Punjab, India",
   /** City whose courts handle disputes. */
   jurisdiction: "Batala, Punjab",

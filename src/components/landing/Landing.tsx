@@ -20,9 +20,11 @@ import {
   Flame,
   Globe,
   LayoutDashboard,
+  Mail,
   Menu as MenuIcon,
   MessageCircle,
   Palette,
+  Phone,
   QrCode,
   Receipt,
   ScanLine,
@@ -39,7 +41,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Logo } from "@/components/ui";
 import { cn, PERIOD_IDS, PERIODS, periodSaving, planPrice, PLANS, type Period } from "@/lib/utils";
 import { OFFER, offerPrice, useOffer } from "@/lib/offer";
-import { LEGAL_PAGES } from "@/lib/legal";
+import { BUSINESS, LEGAL_PAGES } from "@/lib/legal";
+import { WhatsAppChat } from "@/components/WhatsAppChat";
 import { FAQS } from "./content";
 import { BoxTimer, OfferBar } from "./Offer";
 
@@ -1000,8 +1003,20 @@ function Footer() {
           <a href="#pricing" className="hover:text-zpurple-soft">Pricing</a>
           <Link href="/login" className="hover:text-zpurple-soft">Log in</Link>
           <Link href="/signup" className="hover:text-zpurple-soft">Sign up</Link>
+          <Link href="/contact#message" className="hover:text-zpurple-soft">Contact</Link>
         </div>
         <p className="text-sm text-white/35">© ZappShop. Made in India · Photos: Unsplash</p>
+      </div>
+      <div className="mx-auto mt-8 flex max-w-6xl flex-wrap items-center justify-center gap-x-8 gap-y-3 text-sm text-white/60">
+        <a href={`tel:+${BUSINESS.whatsapp}`} className="inline-flex items-center gap-2 hover:text-zpurple-soft">
+          <Phone className="size-4 text-zpurple-soft" /> {BUSINESS.phone}
+        </a>
+        <a href={`https://wa.me/${BUSINESS.whatsapp}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 hover:text-zpurple-soft">
+          <MessageCircle className="size-4 text-zpurple-soft" /> WhatsApp us
+        </a>
+        <a href={`mailto:${BUSINESS.email}`} className="inline-flex items-center gap-2 hover:text-zpurple-soft">
+          <Mail className="size-4 text-zpurple-soft" /> {BUSINESS.email}
+        </a>
       </div>
       <nav className="mx-auto mt-8 flex max-w-6xl flex-wrap justify-center gap-x-6 gap-y-2 border-t border-white/5 pt-6 text-xs text-white/40" aria-label="Legal">
         {LEGAL_PAGES.map((p) => (
@@ -1035,6 +1050,7 @@ export default function Landing() {
       <SeoContent />
       <CTA />
       <Footer />
+      <WhatsAppChat />
     </main>
   );
 }

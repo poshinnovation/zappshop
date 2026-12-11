@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/ui";
+import { WhatsAppChat } from "@/components/WhatsAppChat";
 import { BUSINESS, LEGAL_PAGES } from "@/lib/legal";
 
 /** Shared, readable layout for the policy pages. */
@@ -33,6 +34,7 @@ export function LegalPage({ title, intro, children }: { title: string; intro?: s
         </nav>
         <p className="mt-4 text-center text-xs text-white/35">© {BUSINESS.brand} · Operated by {BUSINESS.legalName}</p>
       </footer>
+      <WhatsAppChat />
     </main>
   );
 }
@@ -47,7 +49,7 @@ export function ContactBlock() {
         <br />
         Email: <a href={`mailto:${BUSINESS.email}`}>{BUSINESS.email}</a>
         <br />
-        Phone: <a href={`tel:${BUSINESS.phone.replace(/\s/g, "")}`}>{BUSINESS.phone}</a>
+        Phone / WhatsApp: <a href={`tel:+${BUSINESS.whatsapp}`}>{BUSINESS.phone}</a>
         <br />
         Address: {BUSINESS.address}
       </p>

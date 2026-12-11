@@ -8,7 +8,8 @@ export const SITE = {
     "Create a QR code menu, take table orders, make GST bills in seconds and launch your own store website. One app for restaurants, cafés, hotels, kirana, retail and salons across India.",
   locale: "en_IN",
   twitter: "@zappshop",
-  email: "hello@zappshop.com",
+  email: "info@zappshop.com",
+  phone: "+91-73408-65887",
 };
 
 /**

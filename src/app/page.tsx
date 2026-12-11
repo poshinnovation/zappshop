@@ -13,6 +13,15 @@ function jsonLd() {
       url: SITE.url,
       logo: `${SITE.url}/apple-icon`,
       email: SITE.email,
+      telephone: SITE.phone,
+      contactPoint: {
+        "@type": "ContactPoint",
+        telephone: SITE.phone,
+        email: SITE.email,
+        contactType: "customer support",
+        areaServed: "IN",
+        availableLanguage: ["en", "hi", "pa"],
+      },
       areaServed: "IN",
     },
     {
