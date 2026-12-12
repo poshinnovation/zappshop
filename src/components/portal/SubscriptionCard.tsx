@@ -1,9 +1,10 @@
 "use client";
 
-import { BellRing, Check, Crown, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
-import { useState } from "react";
-import { Badge, Button, Card, errMsg, toast } from "@/components/ui";
-import { buyPlan, cancelAutopay, getAutopay } from "@/lib/billing";
+import { BellRing, Check, Crown, RefreshCw, ShieldCheck, Tag, X, XCircle } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Badge, Button, Card, errMsg, Input, toast } from "@/components/ui";
+import { buyPlan, cancelAutopay, checkPromo, getAutopay } from "@/lib/billing";
+import { applyPromo, normalizeCode, PROMO_STORAGE_KEY, promoLabel, type AppliedPromo } from "@/lib/promo";
 import { useAsync } from "@/lib/hooks";
 import { firstPayment, OFFER, useOffer } from "@/lib/offer";
 import type { PlanId, Store } from "@/lib/types";
@@ -32,6 +33,55 @@ export function SubscriptionCard({ store, ownerName, onChanged }: { store: Store
   // Given by ZappShop with no end date (super admin): nothing to pay or renew.
   const lifetime = current !== "free" && !store.plan_expires_at && !autoOn;
 
+  // Sales-team promo code (first plan only, so offered while the store has never set up autopay).
+  const [promoInput, setPromoInput] = useState(() => (typeof window === "undefined" ? "" : localStorage.getItem(PROMO_STORAGE_KEY) ?? ""));
+  const [promo, setPromo] = useState<AppliedPromo | null>(null);
+  const [promoErr, setPromoErr] = useState("");
+  const [promoBusy, setPromoBusy] = useState(false);
+  const promoAllowed = autopay === null && !lifetime;
+
+  async function applyCode(code: string) {
+    setPromoBusy(true);
+    setPromoErr("");
+    try {
+      const p = await checkPromo(store.id, code);
+      setPromo(p);
+      setPromoInput(p.code);
+      toast.success(`Code ${p.code} applied · ${promoLabel(p.discount_type, p.discount_value)} your first payment`);
+    } catch (err) {
+      setPromo(null);
+      setPromoErr(errMsg(err));
+    } finally {
+      setPromoBusy(false);
+    }
+  }
+
+  // A code from a salesperson's link (zappshop.com/?promo=CODE) is applied automatically.
+  useEffect(() => {
+    const saved = localStorage.getItem(PROMO_STORAGE_KEY);
+    if (!promoAllowed || !saved) return;
+    let live = true;
+    checkPromo(store.id, saved).then(
+      (p) => live && (setPromo(p), setPromoInput(p.code)),
+      () => undefined, // a stale or used code just isn't applied; the owner can type another
+    );
+    return () => {
+      live = false;
+    };
+  }, [promoAllowed, store.id]);
+
+  function removeCode() {
+    setPromo(null);
+    setPromoInput("");
+    setPromoErr("");
+    localStorage.removeItem(PROMO_STORAGE_KEY);
+  }
+
+  function onPromoSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (promoInput.trim()) void applyCode(promoInput);
+  }
+
   async function start(plan: PlanId) {
     if (autoOn && autopay && (autopay.plan !== plan || autopay.period !== period)) {
       const ok = window.confirm(
@@ -41,8 +91,13 @@ export function SubscriptionCard({ store, ownerName, onChanged }: { store: Store
     }
     setBusy(plan);
     try {
-      const r = await buyPlan(store, plan, ownerName, true, period);
+      const usePromo = promoAllowed && promo ? promo.code : undefined;
+      const r = await buyPlan(store, plan, ownerName, true, period, usePromo);
       if (r) {
+        if (usePromo) {
+          localStorage.removeItem(PROMO_STORAGE_KEY);
+          setPromo(null);
+        }
         await Promise.all([onChanged(), reload()]);
         toast.success(`${PLANS[r.plan].name} plan is on · renews ${PERIODS[period].every}`);
       }
@@ -162,6 +217,42 @@ export function SubscriptionCard({ store, ownerName, onChanged }: { store: Store
         })}
       </div>
 
+      {/* Promo code */}
+      {promoAllowed && (
+        <div className="mt-3" data-testid="promo">
+          {promo ? (
+            <div className="flex items-center gap-2 rounded-2xl bg-emerald-50 px-3.5 py-2.5 ring-1 ring-emerald-200">
+              <Tag className="size-4 shrink-0 text-emerald-600" />
+              <p className="min-w-0 flex-1 text-sm">
+                <b className="text-emerald-700">{promo.code}</b>
+                <span className="text-ink/60"> · {promoLabel(promo.discount_type, promo.discount_value)} your first payment</span>
+              </p>
+              <button type="button" onClick={removeCode} className="grid size-7 shrink-0 place-items-center rounded-full text-ink/45 hover:bg-white hover:text-red-600" aria-label="Remove promo code">
+                <X className="size-4" />
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={onPromoSubmit} className="flex gap-2">
+              <Input
+                value={promoInput}
+                onChange={(e) => {
+                  setPromoInput(normalizeCode(e.target.value));
+                  setPromoErr("");
+                }}
+                placeholder="Have a promo code?"
+                aria-label="Promo code"
+                className="uppercase placeholder:normal-case"
+                data-testid="promo-input"
+              />
+              <Button type="submit" variant="outline" loading={promoBusy} disabled={!promoInput.trim()} className="shrink-0">
+                Apply
+              </Button>
+            </form>
+          )}
+          {promoErr && <p className="mt-1.5 text-xs font-semibold text-red-600" data-testid="promo-error">{promoErr}</p>}
+        </div>
+      )}
+
       {/* Plans */}
       <div className="mt-3 space-y-3">
         {PAID.map((id) => {
@@ -195,8 +286,15 @@ export function SubscriptionCard({ store, ownerName, onChanged }: { store: Store
                   <span className="text-ink/40 line-through">{inr(save.full)}</span> · you save {inr(save.amount)} · about {inr(Math.round(price / PERIODS[period].months))}/month
                 </p>
               )}
-              {offerOn && !mine && (
-                <p className="mt-1 text-xs font-semibold text-zpurple">First month {inr(firstPayment(id, "monthly"))}, then {inr(price)}/month</p>
+              {promoAllowed && promo && !mine ? (
+                <p className="mt-1 text-xs font-semibold text-emerald-700" data-testid={`promo-price-${id}`}>
+                  With {promo.code}: first payment <b>{inr(applyPromo(firstPayment(id, period), promo.discount_type, promo.discount_value))}</b>
+                  <span className="text-ink/40 line-through"> {inr(firstPayment(id, period))}</span>, then {inr(price)}/{PERIODS[period].per}
+                </p>
+              ) : (
+                offerOn && !mine && (
+                  <p className="mt-1 text-xs font-semibold text-zpurple">First month {inr(firstPayment(id, "monthly"))}, then {inr(price)}/month</p>
+                )
               )}
               <ul className="mt-3 space-y-1">
                 {PLANS[id].features.slice(1, 4).map((x) => (

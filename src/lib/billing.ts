@@ -2,6 +2,7 @@
 
 import { updateStore } from "./api";
 import { IS_DEMO } from "./config";
+import { isValidCode, normalizeCode, type AppliedPromo } from "./promo";
 import { supabase } from "./supabase";
 import type { PlanId, Store } from "./types";
 import { isPeriod, PERIODS, type Period } from "./utils";
@@ -48,7 +49,7 @@ async function call<T>(path: string, body: unknown): Promise<T> {
  * Pay for a plan. Resolves with the new plan once it's switched on,
  * or null if the owner closed the payment window.
  */
-export async function buyPlan(store: Store, plan: PlanId, ownerName?: string, autopay = false, period: Period = "monthly"): Promise<PlanResult> {
+export async function buyPlan(store: Store, plan: PlanId, ownerName?: string, autopay = false, period: Period = "monthly", promo?: string): Promise<PlanResult> {
   if (IS_DEMO) {
     // Demo database: no real payment, just switch the plan.
     const base = store.plan === plan && store.plan_expires_at && new Date(store.plan_expires_at).getTime() > Date.now()
@@ -64,7 +65,7 @@ export async function buyPlan(store: Store, plan: PlanId, ownerName?: string, au
 
   const [info] = await Promise.all([
     autopay
-      ? call<SubInfo>("/api/billing/subscribe", { storeId: store.id, plan, period })
+      ? call<SubInfo>("/api/billing/subscribe", { storeId: store.id, plan, period, ...(promo ? { promo } : {}) })
       : call<OrderInfo>("/api/billing/order", { storeId: store.id, plan, period }),
     loadCheckout(),
   ]);
@@ -96,6 +97,18 @@ export async function buyPlan(store: Store, plan: PlanId, ownerName?: string, au
 
   const done = await call<{ plan: PlanId; expires_at: string; paymentId: string }>("/api/billing/verify", paid);
   return { plan: done.plan, expires_at: done.expires_at, paymentId: done.paymentId };
+}
+
+/** Check a sales-team promo code for this store. Throws with a friendly reason if it can't be used. */
+export async function checkPromo(storeId: string, code: string): Promise<AppliedPromo> {
+  const c = normalizeCode(code);
+  if (!isValidCode(c)) throw new Error("Enter the promo code you were given (letters and numbers).");
+  if (IS_DEMO) throw new Error("Promo codes work on the live site only.");
+  const { data, error } = await supabase().rpc("check_promo", { p_code: c, p_store: storeId });
+  if (error) throw new Error("Promo codes aren’t switched on yet. Please try again later.");
+  const r = data as ({ ok: true } & AppliedPromo) | { ok: false; reason: string };
+  if (!r.ok) throw new Error(r.reason);
+  return { id: r.id, code: r.code, discount_type: r.discount_type, discount_value: Number(r.discount_value) };
 }
 
 /** Current autopay for the store (null if never set up, or in demo mode). */

@@ -905,6 +905,14 @@ export async function adminListStores(): Promise<Store[]> {
   return (data ?? []) as Store[];
 }
 
+/** Which salesperson's promo code each shop used (empty before supabase/014 is run). */
+export async function adminListReferrals(): Promise<{ store_id: string; code: string; salesperson: string }[]> {
+  if (IS_DEMO) return [];
+  const { data, error } = await supabase().from("promo_redemptions").select("store_id, code, salesperson");
+  if (error) return [];
+  return (data ?? []).filter((r) => r.store_id) as { store_id: string; code: string; salesperson: string }[];
+}
+
 export async function adminListProfiles(): Promise<Profile[]> {
   if (IS_DEMO) return [...load().profiles].sort((a, b) => b.created_at.localeCompare(a.created_at));
   const { data, error } = await supabase().from("profiles").select("*").order("created_at", { ascending: false });

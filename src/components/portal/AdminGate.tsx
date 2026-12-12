@@ -1,6 +1,6 @@
 "use client";
 
-import { CreditCard, LayoutDashboard, Store, Users } from "lucide-react";
+import { CreditCard, LayoutDashboard, Store, Tag, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Shell, type NavItem } from "@/components/portal/Shell";
@@ -13,6 +13,7 @@ const NAV: NavItem[] = [
   { href: "/admin/stores", label: "Stores", icon: Store },
   { href: "/admin/users", label: "Users & logins", icon: Users },
   { href: "/admin/subscriptions", label: "Subscriptions", icon: CreditCard },
+  { href: "/admin/promos", label: "Promo codes & sales", icon: Tag },
 ];
 
 export function AdminGate({ children }: { children: ReactNode }) {

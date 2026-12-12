@@ -4,7 +4,7 @@ import { ExternalLink, LogIn, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Badge, Button, Card, errMsg, Input, Modal, PageHeader, Select, Spinner, toast } from "@/components/ui";
-import { adminListProfiles, adminListStores, setImpersonation, updateStore } from "@/lib/api";
+import { adminListProfiles, adminListReferrals, adminListStores, setImpersonation, updateStore } from "@/lib/api";
 import { useAsync } from "@/lib/hooks";
 import type { PlanId, Store } from "@/lib/types";
 import { PlanGrant } from "./plan-grant";
@@ -13,8 +13,8 @@ import { activePlan, BUSINESS_TYPES, PLANS } from "@/lib/utils";
 export default function AdminStores() {
   const router = useRouter();
   const { data, reload } = useAsync(async () => {
-    const [stores, profiles] = await Promise.all([adminListStores(), adminListProfiles()]);
-    return { stores, profiles };
+    const [stores, profiles, referrals] = await Promise.all([adminListStores(), adminListProfiles(), adminListReferrals()]);
+    return { stores, profiles, referrals };
   });
   const [q, setQ] = useState("");
   const [plan, setPlan] = useState("all");
@@ -22,6 +22,7 @@ export default function AdminStores() {
 
   if (!data) return <Spinner />;
   const owner = (id: string) => data.profiles.find((p) => p.id === id);
+  const referral = (id: string) => data.referrals.find((r) => r.store_id === id);
   const list = data.stores.filter(
     (s) => (plan === "all" || s.plan === plan) && [s.name, s.slug, owner(s.owner_id)?.email ?? ""].join(" ").toLowerCase().includes(q.toLowerCase()),
   );
@@ -66,6 +67,11 @@ export default function AdminStores() {
                       <div>
                         <p className="font-semibold">{s.name}</p>
                         <p className="text-xs text-ink/45">/{s.slug}</p>
+                        {referral(s.id) && (
+                          <p className="mt-0.5 inline-flex items-center rounded-full bg-zpurple/10 px-2 py-0.5 text-[11px] font-semibold text-zpurple" title="Brought in with this salesperson’s promo code">
+                            via {referral(s.id)!.code} · {referral(s.id)!.salesperson}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </td>

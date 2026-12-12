@@ -1,5 +1,6 @@
 import { billingConfigured, ensureRazorpayPlan, fail, HttpError, json, KEY_ID, razorpay, TOTAL_COUNT, userClient } from "@/lib/billing-server";
 import { firstPayment, offerApplies } from "@/lib/offer-config";
+import { applyPromo, normalizeCode, type AppliedPromo } from "@/lib/promo";
 import type { PlanId } from "@/lib/types";
 import { isPeriod, PERIODS, planPrice, PLANS, type Period } from "@/lib/utils";
 
@@ -24,7 +25,7 @@ function periodMs(period: Period, from: number) {
 export async function POST(req: Request) {
   try {
     if (!billingConfigured()) throw new HttpError(503, "Online payment isn't switched on yet. Please contact ZappShop support.");
-    const body = (await req.json().catch(() => ({}))) as { storeId?: string; plan?: PlanId; period?: string };
+    const body = (await req.json().catch(() => ({}))) as { storeId?: string; plan?: PlanId; period?: string; promo?: string };
     const { storeId, plan } = body;
     const period: Period = isPeriod(body.period) ? body.period : "monthly";
     if (!storeId || (plan !== "starter" && plan !== "pro")) throw new HttpError(400, "Choose a plan.");
@@ -56,21 +57,42 @@ export async function POST(req: Request) {
     // Same plan → keep all remaining time; other plan → convert it at the monthly prices (same rule as the database).
     const carry = !timeLeft ? 0 : store.plan === plan ? timeLeft : Math.round((timeLeft * planPrice(store.plan, "monthly")) / planPrice(plan, "monthly"));
 
+    // Sales-team promo code: checked by the database (valid, not expired, first plan of this store).
+    let promo: AppliedPromo | null = null;
+    const code = normalizeCode(body.promo ?? "");
+    if (code) {
+      const { data: check, error } = await db.rpc("check_promo", { p_code: code, p_store: storeId });
+      if (error) {
+        console.error("[billing] check_promo", error);
+        throw new HttpError(503, "Promo codes aren’t switched on yet. Remove the code to continue, or try again later.");
+      }
+      const c = check as ({ ok: true } & AppliedPromo) | { ok: false; reason: string };
+      if (!c.ok) throw new HttpError(400, c.reason);
+      promo = { id: c.id, code: c.code, discount_type: c.discount_type, discount_value: Number(c.discount_value) };
+    }
+    const base = firstPayment(plan, period, now);
+    const promoCharge = promo ? applyPromo(base, promo.discount_type, promo.discount_value) : base;
+
     const sub: Record<string, unknown> = {
       plan_id: planId,
       total_count: TOTAL_COUNT[period], // about 5 years; the owner can stop any time
       quantity: 1,
       customer_notify: 1,
-      notes: { store_id: store.id, plan, period, store_name: String(store.name).slice(0, 200), user_id: user.user.id, ...(replaces ? { replaces } : {}) },
+      notes: {
+        store_id: store.id, plan, period, store_name: String(store.name).slice(0, 200), user_id: user.user.id,
+        ...(replaces ? { replaces } : {}),
+        ...(promo ? { promo_id: promo.id, promo_code: promo.code, promo_full: String(base * 100), promo_paid: String(promoCharge * 100) } : {}),
+      },
     };
     let firstCharge = renew;
-    if (offerOn || carry > 0) {
+    if (offerOn || carry > 0 || promo) {
       // First period paid now as an upfront amount; renewals start when it (plus any carried-over time) ends.
-      firstCharge = firstPayment(plan, period, now);
+      firstCharge = promoCharge;
       const startMs = now + carry + periodMs(period, now + carry);
       sub.start_at = Math.floor(startMs / 1000);
       const what = period === "monthly" ? "First month" : period === "half" ? "First 6 months" : "First year";
-      sub.addons = [{ item: { name: `${what} (${PLANS[plan].name}${offerOn ? ", launch offer" : ""})`, amount: firstCharge * 100, currency: "INR" } }];
+      const why = [offerOn && "launch offer", promo && `code ${promo.code}`].filter(Boolean).join(", ");
+      sub.addons = [{ item: { name: `${what} (${PLANS[plan].name}${why ? `, ${why}` : ""})`, amount: firstCharge * 100, currency: "INR" } }];
     }
 
     const created = await razorpay<{ id: string }>("/subscriptions", { method: "POST", body: sub });
@@ -83,6 +105,7 @@ export async function POST(req: Request) {
       firstCharge,
       renew,
       period,
+      promo: promo?.code ?? null,
     });
   } catch (e) {
     return fail(e);

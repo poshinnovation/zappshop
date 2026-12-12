@@ -199,7 +199,25 @@ export async function subscriptionInfo(subId: string) {
   if (!n.store_id || !isPlan(n.plan)) return null;
   const rzpPlan = await razorpay<RzpPlan>(`/plans/${encodeURIComponent(sub.plan_id)}`);
   const period: Period = isPeriod(n.period) ? n.period : periodOfRzpPlan(rzpPlan);
-  return { sub, storeId: n.store_id, plan: n.plan as Plan, period, amount: rzpPlan.item.amount, replaces: n.replaces ?? "" };
+  return { sub, storeId: n.store_id, plan: n.plan as Plan, period, amount: rzpPlan.item.amount, replaces: n.replaces ?? "", notes: n };
+}
+
+/**
+ * The shop paid with a sales-team promo code: record it (once per store) so the
+ * admin sees which salesperson brought the shop and the commission owed.
+ * Amounts come from the subscription notes the server wrote, never from the browser.
+ */
+async function recordPromo(storeId: string, subId: string, paymentId: string, plan: Plan, period: Period, n: Record<string, string>) {
+  if (!n.promo_id) return;
+  const full = Number(n.promo_full);
+  const paid = Number(n.promo_paid);
+  if (!Number.isFinite(full) || !Number.isFinite(paid)) return;
+  const tag = hmacHex(PAYMENT_SECRET, ["promo", storeId, n.promo_id, subId, paymentId, plan, period, String(full), String(paid)].join("|"));
+  const { error } = await serverClient().rpc("record_promo", {
+    p_store: storeId, p_promo: n.promo_id, p_sub: subId, p_payment: paymentId, p_plan: plan, p_period: period,
+    p_full_paise: full, p_paid_paise: paid, p_tag: tag,
+  });
+  if (error) console.error("[billing] record_promo", error);
 }
 
 /** After a plan switch is paid, stop the old autopay (only if it belongs to the same store). */
@@ -236,6 +254,7 @@ export async function activateFromPayment(paymentId: string, knownSubId?: string
     if (!info) return null;
     const out = await activate(info.storeId, info.plan, info.period, `pay:${pay.id}`, pay.id, pay.amount);
     if (info.replaces) await cancelReplaced(info.replaces, info.storeId);
+    await recordPromo(info.storeId, subId, pay.id, info.plan, info.period, info.notes);
     await recordSubscription(info.storeId, subId, info.plan, info.period, info.amount, info.sub.status === "created" ? "authenticated" : info.sub.status);
     return out;
   }
