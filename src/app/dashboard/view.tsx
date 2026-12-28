@@ -3,10 +3,13 @@
 import { motion } from "framer-motion";
 import { ArrowRight, Bell, Copy, IndianRupee, Palette, QrCode, Receipt, ShoppingBag, UtensilsCrossed } from "lucide-react";
 import Link from "next/link";
-import { useStore } from "@/components/portal/StoreContext";
+import { useCan, useStore } from "@/components/portal/StoreContext";
 import { QrImage, storeUrl } from "@/components/QR";
 import { Badge, Card, PageHeader, StatCard, toast } from "@/components/ui";
 import { listInvoices, listItems, listOrders } from "@/lib/api";
+import { dueOf } from "@/lib/gst";
+import { listDueBills, listReservations } from "@/lib/pos";
+import { AlertTriangle, CalendarCheck, HandCoins } from "lucide-react";
 import { useAsync, useLive } from "@/lib/hooks";
 import { inr, isToday, timeAgo } from "@/lib/utils";
 
@@ -14,6 +17,15 @@ const statusTone = { new: "pink", preparing: "amber", ready: "green", served: "g
 
 export default function Overview() {
   const { store, me } = useStore();
+  const can = useCan();
+  const extra = useAsync(async () => {
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const [dues, bookings] = await Promise.all([
+      can("bill") ? listDueBills(store.id).catch(() => []) : Promise.resolve([]),
+      listReservations(store.id, start, new Date(start.getTime() + 86_400_000)).catch(() => []),
+    ]);
+    return { dues, bookings: bookings.filter((b) => b.status === "confirmed" || b.status === "requested") };
+  }, [store.id]);
   const { data, reload } = useAsync(
     async () => {
       const [orders, invoices, items] = await Promise.all([listOrders(store.id), listInvoices(store.id), listItems(store.id)]);
@@ -25,21 +37,28 @@ export default function Overview() {
 
   const orders = data?.orders ?? [];
   const invoices = data?.invoices ?? [];
-  const todayInv = invoices.filter((i) => isToday(i.created_at));
+  const todayInv = invoices.filter((i) => isToday(i.created_at) && i.status !== "void");
   const todayOrders = orders.filter((o) => isToday(o.created_at));
-  const revenue = todayInv.reduce((s, i) => s + i.total, 0) + todayOrders.filter((o) => o.status === "served").reduce((s, o) => s + o.total, 0);
+  const revenue = todayInv.reduce((s, i) => s + i.total, 0) + todayOrders.filter((o) => o.status === "served" && o.payment_status !== "paid").reduce((s, o) => s + o.total, 0);
   const active = orders.filter((o) => ["new", "preparing", "ready"].includes(o.status)).length;
 
   const days = Array.from({ length: 7 }, (_, k) => {
     const d = new Date();
     d.setDate(d.getDate() - (6 - k));
     const key = d.toDateString();
-    const total = invoices.filter((i) => new Date(i.created_at).toDateString() === key).reduce((s, i) => s + i.total, 0);
+    const total = invoices.filter((i) => i.status !== "void" && new Date(i.created_at).toDateString() === key).reduce((s, i) => s + i.total, 0);
     return { label: d.toLocaleDateString("en-IN", { weekday: "short" }), total };
   });
   const max = Math.max(1, ...days.map((d) => d.total));
   const url = storeUrl(store.slug);
   const hour = new Date().getHours();
+  const lowStock = (data?.items ?? []).filter((i) => i.track_stock && Number(i.stock ?? 0) <= Math.max(0, Number(i.low_stock ?? 0)));
+  const owed = (extra.data?.dues ?? []).reduce((a, i) => a + dueOf(i), 0);
+  const alerts = [
+    lowStock.length > 0 && { href: "/dashboard/inventory", icon: AlertTriangle, text: `${lowStock.length} item${lowStock.length > 1 ? "s" : ""} low or out of stock: ${lowStock.slice(0, 3).map((i) => i.name).join(", ")}${lowStock.length > 3 ? "…" : ""}`, tone: "bg-amber-50 text-amber-900 ring-amber-200" },
+    owed > 0 && { href: "/dashboard/bills", icon: HandCoins, text: `Customers owe you ${inr(owed)} on ${extra.data?.dues.length} bill${(extra.data?.dues.length ?? 0) > 1 ? "s" : ""}`, tone: "bg-zpink-50 text-zpurple ring-zpurple/20" },
+    (extra.data?.bookings.length ?? 0) > 0 && { href: "/dashboard/reservations", icon: CalendarCheck, text: `${extra.data?.bookings.length} table booking${(extra.data?.bookings.length ?? 0) > 1 ? "s" : ""} today`, tone: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
+  ].filter(Boolean) as { href: string; icon: typeof AlertTriangle; text: string; tone: string }[];
 
   return (
     <div>
@@ -48,6 +67,15 @@ export default function Overview() {
         subtitle={`Here’s what’s happening at ${store.name} today.`}
       />
 
+      {alerts.length > 0 && (
+        <div className="mb-4 flex flex-col gap-2" data-testid="overview-alerts">
+          {alerts.map((a) => (
+            <Link key={a.href} href={a.href} className={`flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-semibold ring-1 ${a.tone}`}>
+              <a.icon className="size-4 shrink-0" /> <span className="min-w-0 flex-1">{a.text}</span> <ArrowRight className="size-4" />
+            </Link>
+          ))}
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 [&>*]:min-w-0">
         <StatCard label="Today’s sales" value={inr(revenue)} icon={<IndianRupee className="size-5" />} tone="pink" />
         <StatCard label="Orders today" value={String(todayOrders.length)} icon={<ShoppingBag className="size-5" />} tone="purple" />

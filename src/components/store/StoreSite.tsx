@@ -5,7 +5,11 @@ import { BellRing, CheckCircle2, ChefHat, ChevronDown, QrCode, Heart, ChevronLef
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { placeOrder, VISIT_ENDED } from "@/lib/api";
 import type { Category, Item, Line, SectionId, Store, ThemeId, Variant } from "@/lib/types";
-import { activePlan, cn, inr, lineFor, lineKey, spotFor, totals, uid, variantsOf } from "@/lib/utils";
+import { activePlan, cn, inr, lineFor, lineKey, spotFor, uid, variantsOf } from "@/lib/utils";
+import { ItemPicker } from "@/components/pos/ItemPicker";
+import { isLoose, settingsOf, storeBill } from "@/lib/gst";
+import type { OrderType } from "@/lib/types";
+import { BookTable, CallWaiter, FeedbackBox } from "./SiteExtras";
 import { itemEmoji } from "./emoji";
 import { itemPhoto } from "./photos";
 import { lookOf, MenuItemCard } from "./MenuItemCard";
@@ -39,6 +43,8 @@ export function StoreSite({
   tableLabel = null,
   preview = false,
   demo = false,
+  kiosk = false,
+  book = false,
 }: {
   store: Store;
   categories: Category[];
@@ -47,6 +53,10 @@ export function StoreSite({
   preview?: boolean;
   /** Sample store on the marketing site: orders are simulated, nothing is saved. */
   demo?: boolean;
+  /** Self-order kiosk on a tablet: no visit lock, resets after each order. */
+  kiosk?: boolean;
+  /** Open the "Book a table" form straight away (?book=1). */
+  book?: boolean;
 }) {
   const d = store.design;
   const t = THEMES[d.theme] ?? THEMES.blush;
@@ -64,6 +74,12 @@ export function StoreSite({
   const [error, setError] = useState("");
   const [trackOpen, setTrackOpen] = useState(false);
   const [sizeFor, setSizeFor] = useState<Item | null>(null);
+  const [pick, setPick] = useState<Item | null>(null);
+  const ss = settingsOf(store);
+  const [type, setType] = useState<OrderType>(tableLabel ? "dine_in" : ss.takeaway ? "takeaway" : "dine_in");
+  const [address, setAddress] = useState("");
+  const [booking, setBooking] = useState(book && !!ss.reservations);
+  const [lastOrder, setLastOrder] = useState<string | null>(null);
   const tracker = useOrderTracker(store, { demo, disabled: preview });
 
   // ---- One visit per phone page (tab) ----
@@ -109,7 +125,7 @@ export function StoreSite({
   useEffect(() => {
     // Only the page that placed the orders ends (a fresh scan in a new page stays open).
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (visitDone && !ended && visit && sessionStorage.getItem(orderedKey) === visit) endVisit();
+    if (!kiosk && visitDone && !ended && visit && sessionStorage.getItem(orderedKey) === visit) endVisit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visitDone, visit]);
 
@@ -186,7 +202,15 @@ export function StoreSite({
   const isOpen = (id: string, k: number) => open[id] ?? k === 0;
 
   const count = cart.reduce((s, l) => s + l.qty, 0);
-  const sum = totals(cart, store.tax_rate);
+  const orderType: OrderType = tableLabel ? "dine_in" : type;
+  const sum = storeBill(store, cart, { type: orderType });
+  const typeChoices: { id: OrderType; label: string }[] = tableLabel ? [] : [
+    { id: "dine_in" as OrderType, label: "Eat here" },
+    ...(ss.takeaway ? [{ id: "takeaway" as OrderType, label: "Takeaway" }] : []),
+    ...(ss.delivery ? [{ id: "delivery" as OrderType, label: "Delivery" }] : []),
+  ];
+  /** Items with extras or sold by weight open the full picker. */
+  const fancy = (it: Item) => (it.addons ?? []).some((g) => g.options?.length) || isLoose(it.unit);
   // Orders only while the store is active and has a paid plan.
   const canOrder = store.status === "active" && (demo || activePlan(store) !== "free");
 
@@ -203,7 +227,8 @@ export function StoreSite({
   /** ADD / + on the menu card: items with 2+ sizes open the size picker. */
   function tapAdd(it: Item) {
     const sizes = variantsOf(it);
-    if (sizes.length > 1) setSizeFor(it);
+    if (fancy(it)) setPick(it);
+    else if (sizes.length > 1) setSizeFor(it);
     else addToCart(it, 1, sizes[0]);
   }
   const qtyOf = (id: string) => cart.filter((l) => l.item_id === id).reduce((n, l) => n + l.qty, 0);
@@ -213,10 +238,15 @@ export function StoreSite({
 
   async function submit() {
     if (preview) return;
-    setPlacing(true);
     setError("");
+    if (orderType === "delivery") {
+      if (!address.trim()) return setError("Please add your delivery address.");
+      if (form.phone.replace(/\D/g, "").length < 10) return setError("Please add your mobile number for delivery.");
+      if (ss.minDelivery && sum.subtotal < ss.minDelivery) return setError(`Minimum order for delivery is ${inr(ss.minDelivery)}.`);
+    }
+    setPlacing(true);
     try {
-      const tracked = { table_label: tableLabel, lines: cart, ...sum, status: "new" as const, payment_status: "unpaid" as const, created_at: new Date().toISOString() };
+      const tracked = { table_label: tableLabel, lines: cart, subtotal: sum.subtotal, tax: sum.tax, total: sum.total, order_type: orderType, status: "new" as const, payment_status: "unpaid" as const, created_at: new Date().toISOString() };
       if (demo) {
         await new Promise((r) => setTimeout(r, 700));
         const number = demoOrderNumber();
@@ -225,11 +255,16 @@ export function StoreSite({
         setCart([]);
         return;
       }
-      const res = await placeOrder({ storeId: store.id, tableLabel, customerName: form.name, customerPhone: form.phone, note: form.note, lines: cart, visit: visit || undefined });
-      if (res.id) tracker.add({ ...tracked, id: res.id, number: res.number });
-      if (visit) sessionStorage.setItem(orderedKey, visit);
+      const res = await placeOrder({ storeId: store.id, tableLabel, customerName: form.name, customerPhone: form.phone, note: form.note, lines: cart, visit: kiosk ? undefined : visit || undefined, orderType, address: orderType === "delivery" ? address.trim() : "" });
+      if (res.id && !kiosk) tracker.add({ ...tracked, id: res.id, number: res.number });
+      if (visit && !kiosk) sessionStorage.setItem(orderedKey, visit);
+      setLastOrder(res.id);
       setPlaced(res.number);
       setCart([]);
+      if (kiosk) {
+        setForm({ name: "", phone: "", note: "" });
+        setTimeout(() => { setPlaced(null); setCheckout(false); }, 10_000);
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Could not place order";
       if (msg === VISIT_ENDED) endVisit();
@@ -270,7 +305,7 @@ export function StoreSite({
 
   const renderCard = (it: Item, i: number) => {
     const q = qtyOf(it.id);
-    const multi = variantsOf(it).length > 1;
+    const multi = variantsOf(it).length > 1 || fancy(it);
     const strip = look.menuStyle === "strip";
     const btn = strip ? "rounded-lg px-2 py-1 text-[10px]" : look.size === "sm" ? "rounded-lg px-2.5 py-1 text-[11px]" : "rounded-xl px-3.5 py-1.5 text-xs";
     const action = !it.available ? (
@@ -286,7 +321,7 @@ export function StoreSite({
         ADD{multi && <span className="ml-0.5 font-semibold opacity-80">+</span>}
       </motion.button>
     ) : canOrder && multi ? (
-      <motion.button whileTap={{ scale: 0.9 }} onClick={() => setSizeFor(it)} className={cn("flex items-center gap-1.5 font-bold text-white shadow-md", btn)} style={{ background: gradient }}>
+      <motion.button whileTap={{ scale: 0.9 }} onClick={() => (fancy(it) ? setPick(it) : setSizeFor(it))} className={cn("flex items-center gap-1.5 font-bold text-white shadow-md", btn)} style={{ background: gradient }}>
         {q} added <Plus className="size-3.5" />
       </motion.button>
     ) : canOrder ? (
@@ -788,6 +823,7 @@ export function StoreSite({
             <p className="mt-2 font-semibold">Want to order again?</p>
             <p className="mt-0.5" style={{ color: t.muted }}>Please scan the QR code on your table.</p>
           </div>
+          {ss.feedback && <FeedbackBox store={store} theme={t} gradient={gradient} orderId={tracker.orders[0]?.id ?? lastOrder} />}
           <p className="mt-6 text-xs" style={{ color: t.muted }}>You can close this page now.</p>
         </motion.div>
       </div>
@@ -817,7 +853,15 @@ export function StoreSite({
         )}
       </AnimatePresence>
 
-      {tracker.orders.length > 0 && !checkout && placed === null && !trackOpen && (
+      {!kiosk && tableLabel && ss.callWaiter && canOrder && !preview && <CallWaiter store={store} table={tableLabel} theme={t} gradient={gradient} raised={count > 0} />}
+      {ss.reservations && !tableLabel && !kiosk && !preview && (
+        <button onClick={() => setBooking(true)} className={cn("fixed left-4 z-20 rounded-full px-3.5 py-2.5 text-sm font-bold shadow-xl", count > 0 ? "bottom-24" : "bottom-4")} style={{ background: t.surface, color: t.text, boxShadow: `0 0 0 1px ${t.border}, 0 10px 30px -10px rgba(0,0,0,.35)` }} data-testid="book-open">
+          📅 Book a table
+        </button>
+      )}
+      <BookTable store={store} theme={t} gradient={gradient} open={booking} onClose={() => setBooking(false)} />
+      <ItemPicker item={pick} onClose={() => setPick(null)} onAdd={(l) => setCart((c) => { const k = lineKey(l); const ex = c.find((x) => lineKey(x) === k && x.price === l.price); return ex ? c.map((x) => (x === ex ? { ...x, qty: Math.round((x.qty + l.qty) * 1000) / 1000 } : x)) : [...c, l]; })} accent={d.primary} />
+      {!kiosk && tracker.orders.length > 0 && !checkout && placed === null && !trackOpen && (
         <div className={cn("sticky z-20 mx-auto max-w-3xl px-4", count > 0 ? "bottom-24" : "bottom-4")}>
           <motion.button
             initial={{ y: 40, opacity: 0 }}
@@ -864,7 +908,8 @@ export function StoreSite({
                   <p className="mt-1" style={{ color: t.muted }}>Your order number is</p>
                   <p className="mt-2 text-5xl font-bold" style={{ color: d.accent }}>#{placed}</p>
                   <p className="mt-4 text-sm" style={{ color: t.muted }}>We’ve sent it to the kitchen. Track it live below ✨</p>
-                  {tracker.orders.length > 0 && (
+                  {kiosk && <p className="mt-3 text-sm font-semibold">Please pay at the counter and collect when your number is called.</p>}
+                  {!kiosk && tracker.orders.length > 0 && (
                     <div className="mt-5 text-left">
                       <TrackerList store={store} orders={tracker.orders} allDone={tracker.allDone} due={tracker.due} onClaim={tracker.claim} onAskBill={tracker.askBill} onOrderMore={closeSheet} theme={t} primary={d.primary} accent={d.accent} />
                     </div>
@@ -881,10 +926,10 @@ export function StoreSite({
                   <div className="mt-4 space-y-2">
                     {cart.map((l) => (
                       <div key={lineKey(l)} className="flex items-center justify-between gap-2 text-sm">
-                        <span className="min-w-0 flex-1">{l.name}</span>
+                        <span className="min-w-0 flex-1">{l.name}{l.addons?.length ? <span className="block text-xs" style={{ color: t.muted }}>+ {l.addons.map((a) => a.name).join(", ")}</span> : null}{l.note ? <span className="block text-xs" style={{ color: t.muted }}>“{l.note}”</span> : null}</span>
                         <span className="flex items-center gap-1 rounded-lg px-1" style={{ boxShadow: `inset 0 0 0 1px ${t.border}` }}>
                           <button className="p-1" onClick={() => changeLine(l, -1)} aria-label="Remove one"><Minus className="size-3" /></button>
-                          <b className="w-4 text-center">{l.qty}</b>
+                          <b className="min-w-4 text-center">{l.unit && l.unit !== "pcs" ? `${l.qty}${l.unit}` : l.qty}</b>
                           <button className="p-1" onClick={() => changeLine(l, 1)} aria-label="Add one"><Plus className="size-3" /></button>
                         </span>
                         <span className="w-16 text-right font-semibold">{inr(l.price * l.qty)}</span>
@@ -893,16 +938,31 @@ export function StoreSite({
                   </div>
                   <div className="my-4 space-y-1 border-t pt-3 text-sm" style={{ borderColor: t.border }}>
                     <div className="flex justify-between" style={{ color: t.muted }}><span>Subtotal</span><span>{inr(sum.subtotal)}</span></div>
-                    <div className="flex justify-between" style={{ color: t.muted }}><span>Tax ({store.tax_rate}%)</span><span>{inr(sum.tax)}</span></div>
+                    {sum.service_charge > 0 && <div className="flex justify-between" style={{ color: t.muted }}><span>Service charge</span><span>{inr(sum.service_charge)}</span></div>}
+                    {sum.packaging > 0 && <div className="flex justify-between" style={{ color: t.muted }}><span>Packaging</span><span>{inr(sum.packaging)}</span></div>}
+                    {sum.delivery_charge > 0 && <div className="flex justify-between" style={{ color: t.muted }}><span>Delivery</span><span>{inr(sum.delivery_charge)}</span></div>}
+                    {sum.tax > 0 && <div className="flex justify-between" style={{ color: t.muted }}><span>GST{ss.taxInclusive ? " (included)" : ""}</span><span>{inr(sum.tax)}</span></div>}
+                    {sum.round_off !== 0 && <div className="flex justify-between" style={{ color: t.muted }}><span>Round off</span><span>{inr(sum.round_off)}</span></div>}
                     <div className="flex justify-between text-lg font-bold"><span>Total</span><span>{inr(sum.total)}</span></div>
                   </div>
+                  {typeChoices.length > 1 && (
+                    <div className="mb-3 grid gap-1 rounded-xl p-1" style={{ background: t.bg, gridTemplateColumns: `repeat(${typeChoices.length}, 1fr)` }} data-testid="site-order-type">
+                      {typeChoices.map((c) => (
+                        <button key={c.id} onClick={() => setType(c.id)} className="rounded-lg py-2 text-sm font-bold" style={type === c.id ? { background: gradient, color: "#fff" } : { color: t.muted }} data-testid={`site-type-${c.id}`}>{c.label}</button>
+                      ))}
+                    </div>
+                  )}
+                  {orderType === "delivery" && (
+                    <textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Full delivery address" className="mb-2 w-full rounded-xl px-3.5 py-2.5 text-sm outline-none" style={{ background: t.bg, color: t.text, boxShadow: `inset 0 0 0 1px ${t.border}` }} data-testid="site-address" />
+                  )}
+                  {orderType === "delivery" && !!ss.minDelivery && sum.subtotal < ss.minDelivery && <p className="mb-2 text-xs" style={{ color: t.muted }}>Minimum order for delivery: {inr(ss.minDelivery)}</p>}
                   <div className="space-y-2">
                     {(["name", "phone", "note"] as const).map((k) => (
                       <input
                         key={k}
                         value={form[k]}
                         onChange={(e) => setForm({ ...form, [k]: e.target.value })}
-                        placeholder={k === "name" ? "Your name (optional)" : k === "phone" ? "Phone / WhatsApp (optional)" : "Any special request?"}
+                        placeholder={k === "name" ? (orderType === "dine_in" ? "Your name (optional)" : "Your name") : k === "phone" ? (orderType === "delivery" ? "Mobile number (needed)" : "Phone / WhatsApp (optional)") : "Any special request?"}
                         className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none"
                         style={{ background: t.bg, color: t.text, boxShadow: `inset 0 0 0 1px ${t.border}` }}
                       />

@@ -11,7 +11,8 @@ import { useAsync } from "@/lib/hooks";
 
 function PublicStore() {
   const { slug } = useParams<{ slug: string }>();
-  const table = useSearchParams().get("table");
+  const params = useSearchParams();
+  const table = params.get("table");
   const { data, loading } = useAsync(() => getPublicStore(slug), [slug]);
 
   if (loading) return <Spinner className="min-h-screen" />;
@@ -27,7 +28,7 @@ function PublicStore() {
       </main>
     );
   }
-  return <StoreSite store={data.store} categories={data.categories} items={data.items} tableLabel={table} />;
+  return <StoreSite store={data.store} categories={data.categories} items={data.items} tableLabel={table} kiosk={params.get("kiosk") === "1"} book={params.get("book") === "1"} />;
 }
 
 export default function Page() {

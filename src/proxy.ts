@@ -26,9 +26,10 @@ export function proxy(req: NextRequest) {
     if (pathname === "/") return NextResponse.redirect(new URL("/admin", req.url));
     return NextResponse.next();
   }
-  if (pathname === "/") {
+  // Store pages: / (website), /token (order number screen), /board (TV menu)
+  if (pathname === "/" || pathname === "/token" || pathname === "/board") {
     const url = req.nextUrl.clone();
-    url.pathname = `/s/${sub}`;
+    url.pathname = `/s/${sub}${pathname === "/" ? "" : pathname}`;
     return NextResponse.rewrite(url);
   }
   return NextResponse.next();

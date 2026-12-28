@@ -10,9 +10,11 @@ QR menus, table ordering, quick billing and store websites — one platform for 
 |---|---|---|
 | Marketing site (3D hero, parallax, scroll animations) | `/` | Everyone |
 | Sign up / log in | `/signup`, `/login` | Store owners |
-| Store owner portal | `/dashboard` | Owners: overview, live orders, Quick Bill, menu & products, design & website builder, QR codes, settings |
+| Store owner portal | `/dashboard` | Owners and staff: overview, live orders (split / move / merge tables), Quick Bill (GST invoices, split payments, credit, coupons, loyalty, barcode, offline), bills & dues, reports (GST, HSN, GSTR-1, Tally), menu, inventory, customers & offers, bookings & waiter calls, staff & activity log, captain app, customer display, design, QR, settings |
 | Super admin portal | `/admin` | You: platform stats, stores (plan, renewals, suspend, open their dashboard), users (block, password reset), subscriptions |
-| Public store website + QR menu | `/s/<store-link>?table=T1` | Customers |
+| Public store website + QR menu | `/s/<store-link>?table=T1` (`?kiosk=1` self-order tablet, `?book=1` booking) | Customers |
+| Order number screen / TV menu | `/s/<store-link>/token`, `/s/<store-link>/board` | Counter TV |
+| REST API | `/api/v1/...` with `Authorization: Bearer <key>` | Shop's own tools |
 
 In production, the subdomains map automatically (see `src/proxy.ts`):
 `app.zappshop.com` → owner portal, `admin.zappshop.com` → super admin, `<store>.zappshop.com` → store website.
@@ -33,7 +35,8 @@ Without Supabase keys, the app runs in **demo mode**: data is saved in your brow
 ## Connect the real database (Supabase, free plan)
 
 1. Create a free project at https://supabase.com (pick the Mumbai region for India).
-2. In the dashboard, open **SQL Editor → New query**, paste all of `supabase/schema.sql`, and click **Run**.
+2. In the dashboard, open **SQL Editor → New query**, paste all of `supabase/schema.sql`, and click **Run**. Then run `supabase/013_contact_messages.sql`, `014_promo_codes.sql` and `015_pos_suite.sql` the same way, in that order (schema.sql covers up to 012). An existing database only needs the files it hasn't run yet.
+   - Keep **Authentication → Email → Confirm email** on: staff accounts are matched by their confirmed email.
 3. Open **Project Settings → API** and copy the **Project URL** and the **anon public** key.
 4. Copy `.env.example` to `.env.local` and fill in:
    ```
@@ -76,7 +79,7 @@ supabase/schema.sql    database tables, security policies, functions
 
 ## Next steps
 
-- Razorpay subscriptions for automatic plan upgrades and renewals
-- Staff accounts with roles
-- WhatsApp Business API for automatic bill and order messages
-- Inventory and stock alerts for retail
+- Swiggy / Zomato live order sync (needs their partner API approval; today orders from those apps are entered with a channel and commission)
+- GST e-invoice (IRN) and e-way bills (need a GST Suvidha Provider account)
+- WhatsApp Business API / SMS for automatic messages (today: one-tap wa.me links)
+- Opening the app with no internet on a device that hasn't loaded it yet (bills made offline on an open page already upload later)

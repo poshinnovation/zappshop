@@ -5,6 +5,7 @@ import { Bell, BellOff, ChefHat, CheckCheck, Flame, Loader2, LogOut, Printer, Wa
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AlertsGate, InstallBanner, InstallButton, useAlertState } from "@/components/KitchenApp";
+import { forStation, getStation, STATION_EVENT } from "@/lib/station";
 import { autoPrintOrders, PrinterChip, printTicket } from "@/components/Printer";
 import { TableBills, openBills } from "@/components/TableBills";
 import { Logo, Spinner } from "@/components/ui";
@@ -97,7 +98,19 @@ function notify(title: string, body: string, tag: string) {
 }
 
 function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => void }) {
-  const [orders, setOrders] = useState<Order[] | null>(null);
+  const [allOrders, setOrders] = useState<Order[] | null>(null);
+  // This device's kitchen section (bar, tandoor…): shows only its dishes.
+  const [station, setSt] = useState("");
+  useEffect(() => {
+    const read = () => setSt(getStation());
+    read();
+    window.addEventListener(STATION_EVENT, read);
+    return () => window.removeEventListener(STATION_EVENT, read);
+  }, []);
+  const stations = [...new Set((allOrders ?? []).flatMap((o) => o.lines.map((l) => l.station ?? "")).filter(Boolean))];
+  const orders = allOrders === null ? null : allOrders
+    .map((o) => (station ? { ...o, lines: o.lines.filter((l) => forStation(l.station, station)) } : o))
+    .filter((o) => o.lines.length > 0);
   const [ready, setReady] = useState(false);
   const [muted, setMuted] = useState(false);
   const [started, setStarted] = useState(false);
@@ -314,7 +327,8 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
           <button onClick={toggleSound} className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold ring-1", !ready ? "animate-pulse bg-amber-400/15 text-amber-200 ring-amber-300/40" : muted ? "bg-white/5 text-white/50 ring-white/10" : "bg-emerald-500/15 text-emerald-300 ring-emerald-400/30")}>
             {muted || !ready ? <BellOff className="size-4" /> : <Bell className="size-4" />} {!ready ? "Tap for sound" : muted ? "Sound off" : "Sound on"}
           </button>
-          <PrinterChip dark kitchen />
+          {station && <span className="rounded-full bg-white/10 px-3 py-2 text-xs font-bold">{station}</span>}
+          <PrinterChip dark kitchen stations={stations} />
           <InstallButton className="hidden sm:inline-flex" />
           <button onClick={() => setAskClose("logout")} title="Log out" className="rounded-full p-2 text-white/60 ring-1 ring-white/10 hover:bg-white/10" data-testid="kitchen-logout"><LogOut className="size-4" /></button>
         </div>
@@ -352,7 +366,7 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <p className="font-display text-2xl font-bold">#{o.number}{o.payment_status === "paid" && <span className="ml-2 rounded-full bg-emerald-400/15 px-2 py-0.5 align-middle text-xs font-bold text-emerald-300">Paid</span>}</p>
-                            <p className="text-sm font-semibold text-zpurple-soft">{o.table_label ? `${noun} ${o.table_label}` : "Counter / takeaway"}</p>
+                            <p className="text-sm font-semibold text-zpurple-soft">{o.table_label ? `${noun} ${o.table_label}` : o.order_type === "delivery" ? "Delivery" : o.order_type === "takeaway" ? "Takeaway" : "Counter"}{o.source ? ` · ${o.source}` : ""}{o.staff_name ? ` · ${o.staff_name}` : ""}</p>
                           </div>
                           <div className="flex items-center gap-1">
                             <span className="text-xs text-white/45">{timeAgo(o.created_at)}</span>
@@ -363,7 +377,11 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
                         <ul className="mt-3 space-y-1.5">
                           {o.lines.map((l, i) => (
                             <li key={i} className="flex gap-2 text-lg leading-snug">
-                              <b className="min-w-8 text-zpink">{l.qty}×</b> <span>{l.name}</span>
+                              <b className="min-w-8 text-zpink">{l.qty}{l.unit && l.unit !== "pcs" ? l.unit : "×"}</b>
+                              <span>{l.name}
+                                {l.addons?.length ? <span className="block text-sm text-white/60">+ {l.addons.map((a) => a.name).join(", ")}</span> : null}
+                                {l.note ? <span className="block text-sm font-semibold text-amber-200">“{l.note}”</span> : null}
+                              </span>
                             </li>
                           ))}
                         </ul>
@@ -388,9 +406,9 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
                 <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-zpurple to-zpurple-deep"><Wallet className="size-4" /></span>
                 Bills to collect
               </h2>
-              <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-sm font-bold">{openBills(orders, noun).length}</span>
+              <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-sm font-bold">{openBills(allOrders ?? [], noun).length}</span>
             </div>
-            <TableBills dark orders={orders} store={shop} pay={{ name: k.name, upi_id: shop?.upi_id ?? "", upiQr: shop?.design.upiQr, business_type: k.business_type }} onSettle={settle} />
+            <TableBills dark orders={allOrders ?? []} store={shop} pay={{ name: k.name, upi_id: shop?.upi_id ?? "", upiQr: shop?.design.upiQr, business_type: k.business_type }} onSettle={settle} />
           </section>
         </div>
       )}
@@ -401,11 +419,11 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
           <div className="grid grid-cols-4">
             {[
               ...COLS.map((c) => ({ id: c.id as string, label: c.id === "ready" ? "Ready" : c.title, icon: c.icon, n: orders.filter((o) => o.status === c.id).length })),
-              { id: "bills", label: "Bills", icon: Wallet, n: openBills(orders, noun).length },
+              { id: "bills", label: "Bills", icon: Wallet, n: openBills(allOrders ?? [], noun).length },
             ].map((x) => {
               const on = tab === x.id;
               const hot = x.id === "new" && x.n > 0;
-              const asks = x.id === "bills" && orders.some((o) => o.bill_requested_at && o.payment_status !== "paid");
+              const asks = x.id === "bills" && (allOrders ?? []).some((o) => o.bill_requested_at && o.payment_status !== "paid");
               return (
                 <button key={x.id} onClick={() => setTab(x.id)} className={cn("relative flex flex-col items-center gap-0.5 py-2 text-[11px] font-bold", on ? "text-white" : "text-white/45")} data-testid={`ktab-${x.id}`}>
                   {on && <motion.span layoutId="ktab" className="absolute inset-x-4 top-0 h-[3px] rounded-b-full bg-gradient-to-r from-zpink to-zpurple" />}
