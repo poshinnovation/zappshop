@@ -10,6 +10,7 @@ import type { MenuImportRow } from "./api";
  * - price: leave empty when the item has sizes
  * - veg: veg / non-veg / empty
  * - sizes: Name:Price separated by |
+ * - optional columns: gst (5, 12, 18…), hsn, code, barcode, unit (pcs / kg / l…), mrp, cost, stock, section
  */
 export const MENU_TEMPLATE = [
   "category,name,price,description,veg,sizes",
@@ -43,6 +44,23 @@ function cells(text: string): string[][] {
 }
 
 const num = (s: string) => Number(String(s).replace(/[₹,\s]|rs\.?/gi, ""));
+
+/** Optional columns: GST, codes, unit, MRP, cost, stock, kitchen section. */
+function extra(r: string[], get: (r: string[], name: string) => string) {
+  const out: Partial<MenuImportRow> = {};
+  const gst = get(r, "gst") || get(r, "gst %") || get(r, "tax");
+  if (gst !== "" && num(gst.replace("%", "")) >= 0) out.tax_rate = num(gst.replace("%", ""));
+  const hsn = get(r, "hsn") || get(r, "hsn/sac") || get(r, "sac");
+  if (hsn) out.hsn = hsn.replace(/\D/g, "").slice(0, 8);
+  if (get(r, "code")) out.code = get(r, "code").slice(0, 12);
+  if (get(r, "barcode")) out.barcode = get(r, "barcode").slice(0, 40);
+  if (get(r, "unit")) out.unit = get(r, "unit").toLowerCase();
+  if (get(r, "mrp") && num(get(r, "mrp")) >= 0) out.mrp = num(get(r, "mrp"));
+  if (get(r, "cost") && num(get(r, "cost")) >= 0) out.cost = num(get(r, "cost"));
+  if (get(r, "stock") !== "" && num(get(r, "stock")) >= 0) { out.track_stock = true; out.stock = num(get(r, "stock")); }
+  if (get(r, "section")) out.station = get(r, "section");
+  return out;
+}
 
 export function parseMenuCsv(text: string): { rows: MenuImportRow[]; errors: string[] } {
   const all = cells(text.replace(/^﻿/, ""));
@@ -84,6 +102,7 @@ export function parseMenuCsv(text: string): { rows: MenuImportRow[]; errors: str
       description: get(r, "description"),
       is_veg: veg === "veg" || veg === "v" ? true : veg === "non-veg" || veg === "nonveg" || veg === "nv" ? false : null,
       variants: sizes,
+      ...extra(r, get),
     });
   });
   return { rows, errors };

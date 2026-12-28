@@ -11,6 +11,8 @@ import { itemPhoto } from "@/components/store/photos";
 import { Badge, Button, Card, EmptyState, errMsg, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, toast, Toggle } from "@/components/ui";
 import { deleteCategory, deleteItem, findDuplicates, importKey, importMenu, mergeDuplicates, listCategories, listItems, saveCategory, saveItem, type MenuImportRow } from "@/lib/api";
 import { useAsync } from "@/lib/hooks";
+import { cleanExtras, ItemExtras } from "@/components/portal/ItemExtras";
+import { listIngredients } from "@/lib/pos";
 import { MENU_TEMPLATE, parseMenuCsv } from "@/lib/menu-import";
 import type { Category, Item } from "@/lib/types";
 import { activePlan, cn, inr, PLANS, priceLabel, variantsOf } from "@/lib/utils";
@@ -30,8 +32,8 @@ const toDraft = (it: Item): Draft => ({ ...it, priceText: String(it.price), size
 export default function MenuPage() {
   const { store } = useStore();
   const { data, reload, loading } = useAsync(async () => {
-    const [categories, items] = await Promise.all([listCategories(store.id), listItems(store.id)]);
-    return { categories, items };
+    const [categories, items, ingredients] = await Promise.all([listCategories(store.id), listItems(store.id), listIngredients(store.id).catch(() => [])]);
+    return { categories, items, ingredients };
   }, [store.id]);
   const [filter, setFilter] = useState<string>("all");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -64,15 +66,19 @@ export default function MenuPage() {
     const priceText = draft.priceText ?? (draft.price === undefined ? "" : String(draft.price));
     const price = variants.length ? Math.min(...variants.map((v) => v.price)) : Number(priceText);
     if (!draft.name?.trim() || !(price >= 0) || (!variants.length && priceText.trim() === "")) return toast.error("Name and price are required");
+    const extras = cleanExtras(draft);
+    if (extras.error) return toast.error(extras.error);
     if (!draft.id && items.length >= limit) return toast.error(`Your ${PLANS[activePlan(store)].name} plan allows ${limit} items. Upgrade to add more.`);
     setSaving(true);
     try {
       const { priceText: _p, sizes: _s, ...rest } = draft;
       void _p;
       void _s;
+      // Stock of an existing item changes only through Inventory (so every change is logged).
+      if (draft.id) delete (rest as Partial<Item>).stock;
       await saveItem({
         description: "", image_url: "", is_veg: null, available: true, category_id: null, sort: items.length,
-        ...rest, name: draft.name.trim(), price, variants, store_id: store.id,
+        ...rest, ...extras.patch, name: draft.name.trim(), price, variants, store_id: store.id,
       });
       toast.success(draft.id ? "Item updated" : "Item added");
       setDraft(null);
@@ -328,6 +334,7 @@ export default function MenuPage() {
             </div>
 
             <Field label="Description"><Textarea value={draft.description ?? ""} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="What makes it special?" /></Field>
+            <ItemExtras draft={draft} setDraft={(d) => setDraft({ ...draft, ...d })} store={store} ingredients={data?.ingredients ?? []} />
             <div className="flex flex-wrap items-center gap-5">
               <Toggle checked={draft.available ?? true} onChange={(v) => setDraft({ ...draft, available: v })} label="Available" />
               <Select className="h-9 w-40" value={draft.is_veg === null || draft.is_veg === undefined ? "" : draft.is_veg ? "veg" : "non"} onChange={(e) => setDraft({ ...draft, is_veg: e.target.value === "" ? null : e.target.value === "veg" })}>

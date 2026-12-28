@@ -4,6 +4,7 @@ import { ImagePlus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useStore } from "@/components/portal/StoreContext";
 import { OpsCard } from "@/components/portal/OpsCard";
+import { FeaturesCard, GstCard, IntegrationsCard, OutletsCard } from "@/components/portal/PosSettings";
 import { SubscriptionCard } from "@/components/portal/SubscriptionCard";
 import { Button, Card, errMsg, Field, Input, PageHeader, Select, toast } from "@/components/ui";
 import { updateStore, uploadImage } from "@/lib/api";
@@ -12,7 +13,7 @@ import { BUSINESS_TYPES, cn } from "@/lib/utils";
 
 export default function SettingsPage() {
   const { me, store, refreshStore } = useStore();
-  const [f, setF] = useState({ name: store.name, slug: store.slug, phone: store.phone, address: store.address, tax_rate: String(store.tax_rate), upi_id: store.upi_id, business_type: store.business_type });
+  const [f, setF] = useState({ name: store.name, slug: store.slug, phone: store.phone, address: store.address, upi_id: store.upi_id, business_type: store.business_type });
   const [saving, setSaving] = useState(false);
   const [qrBusy, setQrBusy] = useState(false);
 
@@ -34,7 +35,7 @@ export default function SettingsPage() {
     e.preventDefault();
     setSaving(true);
     try {
-      await updateStore(store.id, { ...f, tax_rate: Number(f.tax_rate) || 0, business_type: f.business_type as BusinessType });
+      await updateStore(store.id, { ...f, business_type: f.business_type as BusinessType });
       await refreshStore();
       toast.success("Settings saved");
     } catch (err) {
@@ -46,7 +47,7 @@ export default function SettingsPage() {
 
   return (
     <div>
-      <PageHeader title="Settings" subtitle="Store details, tax and your subscription." />
+      <PageHeader title="Settings" subtitle="Store details, GST & billing, features, outlets, integrations and your subscription." />
       <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
         <Card>
           <form onSubmit={save} className="space-y-4">
@@ -86,14 +87,17 @@ export default function SettingsPage() {
               </div>
             </Field>
             <Field label="Address"><Input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></Field>
-            <Field label="Tax / GST %"><Input type="number" min="0" max="50" step="0.01" className="max-w-32" value={f.tax_rate} onChange={(e) => setF({ ...f, tax_rate: e.target.value })} /></Field>
             <Button type="submit" loading={saving}>Save settings</Button>
           </form>
         </Card>
+        <GstCard />
+        <FeaturesCard />
 
         <div className="space-y-6">
           <SubscriptionCard store={store} ownerName={me.full_name} onChanged={refreshStore} />
           <OpsCard store={store} onSaved={refreshStore} />
+          <OutletsCard />
+          <IntegrationsCard />
         </div>
       </div>
     </div>

@@ -20,7 +20,13 @@ const SHORT: Record<string, string> = {
   "Live orders": "Orders",
   "Menu & products": "Menu",
   "Kitchen & staff": "Kitchen",
+  "Kitchen screen": "Kitchen",
   "Design & website": "Design",
+  "Take order": "Order",
+  "Bills & dues": "Bills",
+  "Customers & offers": "Customers",
+  "Bookings & calls": "Bookings",
+  "Staff & audit": "Staff",
 };
 
 export function Shell({
@@ -65,7 +71,7 @@ export function Shell({
       <span className={cn("mx-2 mt-2 w-fit rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider", dark ? "bg-white/10 text-zpink-soft" : "bg-zpink-50 text-zpurple")}>
         {badge}
       </span>
-      <nav className="mt-6 flex-1 space-y-1">
+      <nav className="scrollbar-none mt-6 min-h-0 flex-1 space-y-1 overflow-y-auto">
         {nav.map((n) => {
           const active = n.exact ? pathname === n.href : pathname.startsWith(n.href);
           return (

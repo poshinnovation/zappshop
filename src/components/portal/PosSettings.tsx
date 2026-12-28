@@ -1,0 +1,308 @@
+"use client";
+
+import { Copy, KeyRound, Plus, Store as StoreIcon, Trash2, Webhook } from "lucide-react";
+import { useState } from "react";
+import { useStore } from "@/components/portal/StoreContext";
+import { Button, Card, errMsg, Field, Input, Select, Textarea, toast, Toggle } from "@/components/ui";
+import { createStore, setCurrentStore, updateStore } from "@/lib/api";
+import { GST_RATES, isGstin } from "@/lib/gst";
+import { useAsync } from "@/lib/hooks";
+import { copyMenu, getSecrets, newApiKey, revokeApiKey, saveWebhook } from "@/lib/pos";
+import type { BusinessType, OrderSource, StoreSettings } from "@/lib/types";
+import { BUSINESS_TYPES, cn } from "@/lib/utils";
+
+const nOr = (s: string, d = 0) => (s.trim() === "" ? d : Number(s) || 0);
+
+/** GST registration, charges, rounding and the bill footer. */
+export function GstCard() {
+  const { store, refreshStore } = useStore();
+  const st = store.settings ?? {};
+  const [f, setF] = useState({
+    gstin: st.gstin ?? "", legalName: st.legalName ?? "", fssai: st.fssai ?? "", tax: String(store.tax_rate), inclusive: !!st.taxInclusive, interState: !!st.interState,
+    service: String(st.serviceCharge ?? ""), packaging: String(st.packagingCharge ?? ""), delivery: String(st.deliveryCharge ?? ""), minDelivery: String(st.minDelivery ?? ""),
+    roundOff: !!st.roundOff, footer: st.billFooter ?? "", hideBranding: !!st.hideBranding,
+  });
+  const [saving, setSaving] = useState(false);
+  const registered = f.gstin.trim() !== "";
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (registered && !isGstin(f.gstin)) return toast.error("GSTIN must be 15 characters, like 07ABCDE1234F1Z5");
+    setSaving(true);
+    try {
+      const settings: StoreSettings = {
+        ...st, gstin: f.gstin.trim().toUpperCase(), legalName: f.legalName.trim(), fssai: f.fssai.trim(), taxInclusive: f.inclusive, interState: f.interState,
+        serviceCharge: nOr(f.service), packagingCharge: nOr(f.packaging), deliveryCharge: nOr(f.delivery), minDelivery: nOr(f.minDelivery),
+        roundOff: f.roundOff, billFooter: f.footer.trim(), hideBranding: f.hideBranding,
+      };
+      // GST shops must keep every bill: switch "Don't keep daily data" off.
+      const design = registered && store.design.keepRecords === false ? { ...store.design, keepRecords: true } : store.design;
+      await updateStore(store.id, { settings, tax_rate: nOr(f.tax), design });
+      await refreshStore();
+      toast.success("GST & billing saved");
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card>
+      <h2 className="font-display text-lg font-bold">GST & billing</h2>
+      <p className="mb-4 text-sm text-ink/50">Registered for GST? Add your GSTIN: bills become tax invoices with CGST/SGST (or IGST) and HSN. Not registered? Leave it empty and set GST to 0.</p>
+      <form onSubmit={save} className="space-y-4" data-testid="gst-form">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="GSTIN" hint="Empty = not registered for GST">
+            <Input className="uppercase" maxLength={15} value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value })} placeholder="07ABCDE1234F1Z5" data-testid="gstin" />
+          </Field>
+          <Field label="Default GST %" hint="Items without their own GST % use this">
+            <Select value={GST_RATES.includes(Number(f.tax) as (typeof GST_RATES)[number]) ? f.tax : "custom"} onChange={(e) => e.target.value !== "custom" && setF({ ...f, tax: e.target.value })} data-testid="default-gst">
+              {GST_RATES.map((r) => <option key={r} value={String(r)}>{r}%{r === 5 ? " (restaurants)" : r === 18 ? " (most goods & services)" : ""}</option>)}
+              <option value="custom">Other…</option>
+            </Select>
+          </Field>
+        </div>
+        {!GST_RATES.includes(Number(f.tax) as (typeof GST_RATES)[number]) && (
+          <Field label="Other GST %"><Input type="number" min="0" max="50" step="0.01" className="max-w-32" value={f.tax} onChange={(e) => setF({ ...f, tax: e.target.value })} /></Field>
+        )}
+        {registered && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Legal / business name" hint="As on your GST certificate"><Input value={f.legalName} onChange={(e) => setF({ ...f, legalName: e.target.value })} /></Field>
+            <Field label="FSSAI licence no." hint="Food businesses (optional)"><Input value={f.fssai} onChange={(e) => setF({ ...f, fssai: e.target.value })} /></Field>
+          </div>
+        )}
+        <div className="space-y-2 rounded-2xl bg-mist/60 p-3">
+          <Toggle checked={f.inclusive} onChange={(v) => setF({ ...f, inclusive: v })} label="My prices already include GST (MRP / retail)" />
+          {registered && <Toggle checked={f.interState} onChange={(v) => setF({ ...f, interState: v })} label="I mostly sell to other states (IGST instead of CGST + SGST)" />}
+          <Toggle checked={f.roundOff} onChange={(v) => setF({ ...f, roundOff: v })} label="Round bill totals to the nearest rupee" />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Service charge % (dine-in)" hint="Optional. Staff can remove it on a bill"><Input type="number" min="0" max="25" step="0.5" value={f.service} onChange={(e) => setF({ ...f, service: e.target.value })} placeholder="0" /></Field>
+          <Field label="Packaging charge ₹ (takeaway / delivery)"><Input type="number" min="0" step="1" value={f.packaging} onChange={(e) => setF({ ...f, packaging: e.target.value })} placeholder="0" /></Field>
+          <Field label="Delivery charge ₹"><Input type="number" min="0" step="1" value={f.delivery} onChange={(e) => setF({ ...f, delivery: e.target.value })} placeholder="0" /></Field>
+          <Field label="Minimum order for delivery ₹"><Input type="number" min="0" step="1" value={f.minDelivery} onChange={(e) => setF({ ...f, minDelivery: e.target.value })} placeholder="0" /></Field>
+        </div>
+        <Field label="Message at the bottom of bills"><Textarea rows={2} value={f.footer} onChange={(e) => setF({ ...f, footer: e.target.value })} placeholder="Thank you! Visit again" /></Field>
+        <Toggle checked={f.hideBranding} onChange={(v) => setF({ ...f, hideBranding: v })} label="Hide “Powered by ZappShop” on bills" />
+        <Button type="submit" loading={saving} data-testid="gst-save">Save GST & billing</Button>
+      </form>
+    </Card>
+  );
+}
+
+/** Loyalty points, aggregator channels, kitchen sections and website extras. */
+export function FeaturesCard() {
+  const { store, refreshStore } = useStore();
+  const st = store.settings ?? {};
+  const [lo, setLo] = useState({ enabled: !!st.loyalty?.enabled, earn: String(st.loyalty?.earnPer100 ?? 5), value: String(st.loyalty?.pointValue ?? 1), min: String(st.loyalty?.minRedeem ?? 50) });
+  const [sources, setSources] = useState<OrderSource[]>(st.sources ?? []);
+  const [stations, setStations] = useState((st.stations ?? []).join(", "));
+  const [web, setWeb] = useState({ takeaway: !!st.takeaway, delivery: !!st.delivery, callWaiter: !!st.callWaiter, reservations: !!st.reservations, feedback: st.feedback !== false });
+  const [saving, setSaving] = useState(false);
+
+  async function save() {
+    setSaving(true);
+    try {
+      const settings: StoreSettings = {
+        ...st,
+        loyalty: { enabled: lo.enabled, earnPer100: nOr(lo.earn), pointValue: nOr(lo.value, 1), minRedeem: nOr(lo.min) },
+        sources: sources.filter((x) => x.name.trim()).map((x) => ({ id: x.id || x.name.trim().toLowerCase().replace(/\W+/g, "-"), name: x.name.trim(), commission: Number(x.commission) || 0 })),
+        stations: [...new Set(stations.split(",").map((x) => x.trim()).filter(Boolean))].slice(0, 10),
+        ...web,
+      };
+      await updateStore(store.id, { settings });
+      await refreshStore();
+      toast.success("Saved");
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card>
+      <h2 className="font-display text-lg font-bold">Features</h2>
+      <p className="mb-4 text-sm text-ink/50">Turn on what your shop uses.</p>
+      <div className="space-y-5" data-testid="features-form">
+        <section className="space-y-2">
+          <p className="text-xs font-bold uppercase tracking-wide text-ink/50">On your website / QR menu</p>
+          <Toggle checked={web.takeaway} onChange={(v) => setWeb({ ...web, takeaway: v })} label="Takeaway orders (pick up)" />
+          <Toggle checked={web.delivery} onChange={(v) => setWeb({ ...web, delivery: v })} label="Home delivery orders" />
+          <Toggle checked={web.callWaiter} onChange={(v) => setWeb({ ...web, callWaiter: v })} label="“Call waiter / water / bill” buttons at tables" />
+          <Toggle checked={web.reservations} onChange={(v) => setWeb({ ...web, reservations: v })} label="Table bookings from the website" />
+          <Toggle checked={web.feedback} onChange={(v) => setWeb({ ...web, feedback: v })} label="Ask customers for a rating after their order" />
+        </section>
+
+        <section className="space-y-2">
+          <p className="text-xs font-bold uppercase tracking-wide text-ink/50">Loyalty points</p>
+          <Toggle checked={lo.enabled} onChange={(v) => setLo({ ...lo, enabled: v })} label="Customers earn points on every bill (by mobile number)" />
+          {lo.enabled && (
+            <div className="grid grid-cols-3 gap-2">
+              <Field label="Points per ₹100"><Input type="number" min="0" value={lo.earn} onChange={(e) => setLo({ ...lo, earn: e.target.value })} /></Field>
+              <Field label="1 point = ₹"><Input type="number" min="0" step="0.01" value={lo.value} onChange={(e) => setLo({ ...lo, value: e.target.value })} /></Field>
+              <Field label="Use from (points)"><Input type="number" min="0" value={lo.min} onChange={(e) => setLo({ ...lo, min: e.target.value })} /></Field>
+            </div>
+          )}
+        </section>
+
+        <section className="space-y-2">
+          <p className="text-xs font-bold uppercase tracking-wide text-ink/50">Order channels & commission</p>
+          <p className="text-xs text-ink/50">Bill Swiggy / Zomato / other orders as their channel: reports then show the commission and what you should receive.</p>
+          {sources.map((x, i) => (
+            <div key={i} className="flex gap-2">
+              <Input className="flex-1" value={x.name} placeholder="e.g. Swiggy" onChange={(e) => setSources(sources.map((y, j) => (j === i ? { ...y, name: e.target.value } : y)))} />
+              <Input className="w-24" type="number" min="0" max="60" step="0.5" value={x.commission} onChange={(e) => setSources(sources.map((y, j) => (j === i ? { ...y, commission: Number(e.target.value) } : y)))} aria-label="Commission %" />
+              <span className="self-center text-xs text-ink/50">%</span>
+              <button type="button" onClick={() => setSources(sources.filter((_, j) => j !== i))} className="rounded-lg p-2 text-ink/35 hover:text-red-500" aria-label="Remove channel"><Trash2 className="size-4" /></button>
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-1.5">
+            {["Swiggy", "Zomato", "Magicpin", "Phone order"].filter((n) => !sources.some((x) => x.name === n)).map((n) => (
+              <button key={n} type="button" className="rounded-lg bg-mist px-2.5 py-1.5 text-xs font-semibold text-ink/70 hover:text-zpurple" onClick={() => setSources([...sources, { id: n.toLowerCase().replace(/\W+/g, "-"), name: n, commission: n === "Phone order" ? 0 : 25 }])}>
+                <Plus className="inline size-3" /> {n}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="space-y-2">
+          <p className="text-xs font-bold uppercase tracking-wide text-ink/50">Kitchen sections</p>
+          <Input value={stations} onChange={(e) => setStations(e.target.value)} placeholder="e.g. Bar, Tandoor, Bakery" data-testid="stations" />
+          <p className="text-xs text-ink/50">Comma separated. Give each dish a section in the menu; each kitchen screen / printer can show only its section.</p>
+        </section>
+
+        <Button onClick={save} loading={saving} data-testid="features-save">Save features</Button>
+      </div>
+    </Card>
+  );
+}
+
+/** Add another outlet (branch) and copy a menu to it. */
+export function OutletsCard() {
+  const { store, outlets, access } = useStore();
+  const owned = outlets.filter((o) => o.access.role === "owner");
+  const [name, setName] = useState("");
+  const [type, setType] = useState<BusinessType>(store.business_type);
+  const [busy, setBusy] = useState(false);
+  const [from, setFrom] = useState("");
+  const [copying, setCopying] = useState<number | null>(null);
+  if (access.role !== "owner") return null;
+
+  async function add() {
+    if (!name.trim()) return toast.error("Enter the outlet name");
+    setBusy(true);
+    try {
+      const st = await createStore({ name: name.trim(), businessType: type });
+      setCurrentStore(st.id);
+      toast.success("Outlet created. Pick a plan for it to start taking orders.");
+      location.assign(new URL("/dashboard", location.origin).href);
+    } catch (e) {
+      toast.error(errMsg(e));
+      setBusy(false);
+    }
+  }
+  async function copy() {
+    if (!from) return;
+    if (!confirm("Copy all categories and items from that outlet into this one? Items already here stay.")) return;
+    setCopying(0);
+    try {
+      const n = await copyMenu(from, store.id, setCopying);
+      toast.success(`${n} items copied`);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setCopying(null);
+    }
+  }
+
+  return (
+    <Card>
+      <h2 className="flex items-center gap-2 font-display text-lg font-bold"><StoreIcon className="size-5" /> Outlets</h2>
+      <p className="mb-3 text-sm text-ink/50">Run several branches from one login. Switch between them at the top. Each outlet has its own plan.</p>
+      <ul className="mb-3 space-y-1 text-sm">
+        {owned.map((o) => <li key={o.store.id} className={cn("rounded-lg px-2 py-1", o.store.id === store.id && "bg-zpink-50 font-bold text-zpurple")}>{o.store.name}</li>)}
+      </ul>
+      <div className="flex gap-2">
+        <Input placeholder="New outlet name" value={name} onChange={(e) => setName(e.target.value)} data-testid="outlet-name" />
+        <Select className="w-32" value={type} onChange={(e) => setType(e.target.value as BusinessType)}>
+          {BUSINESS_TYPES.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+        </Select>
+      </div>
+      <Button className="mt-2 w-full" variant="secondary" onClick={add} loading={busy} data-testid="outlet-add"><Plus className="size-4" /> Add outlet</Button>
+      {owned.length > 1 && (
+        <div className="mt-4 border-t border-ink/5 pt-4">
+          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink/50">Copy menu into {store.name}</p>
+          <div className="flex gap-2">
+            <Select value={from} onChange={(e) => setFrom(e.target.value)}>
+              <option value="">From outlet…</option>
+              {owned.filter((o) => o.store.id !== store.id).map((o) => <option key={o.store.id} value={o.store.id}>{o.store.name}</option>)}
+            </Select>
+            <Button variant="outline" onClick={copy} disabled={!from || copying !== null}><Copy className="size-4" /> {copying !== null ? copying : "Copy"}</Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** API key and webhook for other software (accounting, delivery, own apps). */
+export function IntegrationsCard() {
+  const { store, access } = useStore();
+  const sec = useAsync(() => getSecrets(store.id), [store.id]);
+  const [key, setKey] = useState("");
+  const [url, setUrl] = useState<string | null>(null);
+  const [secret, setSecret] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (access.role !== "owner") return null;
+  const hook = url ?? sec.data?.webhook_url ?? "";
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await fn();
+      sec.reload();
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const base = typeof location !== "undefined" ? location.origin : "https://zappshop.com";
+  return (
+    <Card>
+      <h2 className="flex items-center gap-2 font-display text-lg font-bold"><KeyRound className="size-5" /> API & webhooks</h2>
+      <p className="mb-3 text-sm text-ink/50">Connect your accounting, delivery or own software. Keep the key secret.</p>
+      {sec.error && <p className="mb-2 text-xs text-red-600">{sec.error}</p>}
+      <div className="space-y-2 text-sm">
+        <p>API key: {sec.data?.has_key ? <b>…{sec.data.api_key_hint}</b> : <span className="text-ink/50">none</span>}</p>
+        {key && (
+          <div className="rounded-xl bg-amber-50 p-2 text-xs" data-testid="api-key">
+            <p className="font-bold text-amber-800">Copy it now. It is shown only once.</p>
+            <code className="break-all">{key}</code>
+          </div>
+        )}
+        <div className="flex gap-2">
+          <Button size="sm" variant="secondary" loading={busy} onClick={() => run(async () => setKey(await newApiKey(store.id)))} data-testid="api-new">{sec.data?.has_key ? "Make new key" : "Create API key"}</Button>
+          {sec.data?.has_key && <Button size="sm" variant="outline" onClick={() => run(async () => { await revokeApiKey(store.id); setKey(""); })}>Turn off</Button>}
+        </div>
+        <details className="rounded-xl bg-mist p-2 text-xs text-ink/60">
+          <summary className="cursor-pointer font-semibold">How to use the API</summary>
+          <pre className="mt-2 overflow-x-auto whitespace-pre-wrap">{`GET ${base}/api/v1/orders?from=2026-01-01
+GET ${base}/api/v1/invoices?from=…&to=…
+GET ${base}/api/v1/menu   |  /store  |  /customers
+POST ${base}/api/v1/orders/<id>/status  {"status":"ready"}
+POST ${base}/api/v1/items/<id>  {"available":false,"price":120}
+Header: Authorization: Bearer <your key>`}</pre>
+        </details>
+      </div>
+      <div className="mt-4 space-y-2 border-t border-ink/5 pt-4">
+        <p className="flex items-center gap-1.5 text-sm font-bold"><Webhook className="size-4" /> Webhook</p>
+        <p className="text-xs text-ink/50">We POST new orders, order status changes and new bills to this address.</p>
+        <Input placeholder="https://your-server.com/zappshop" value={hook} onChange={(e) => setUrl(e.target.value)} data-testid="webhook-url" />
+        {(secret || sec.data?.webhook_secret) && <p className="break-all text-[11px] text-ink/50">Signing secret: <code>{secret || sec.data?.webhook_secret}</code> · header X-ZappShop-Signature = HMAC-SHA256 of “event|id|timestamp”.</p>}
+        <Button size="sm" variant="secondary" loading={busy} onClick={() => run(async () => { setSecret(await saveWebhook(store.id, hook)); toast.success(hook ? "Webhook saved" : "Webhook removed"); })} data-testid="webhook-save">Save webhook</Button>
+      </div>
+    </Card>
+  );
+}

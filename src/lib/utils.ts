@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { Item, Line, PlanId, Variant } from "./types";
+import { computeBill } from "./gst";
+import type { ChosenAddon, Item, Line, PlanId, Variant } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -27,11 +28,10 @@ export function uid() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
-export function totals(lines: Line[], taxRate: number, discount = 0) {
-  const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
-  const taxable = Math.max(0, subtotal - discount);
-  const tax = Math.round(taxable * taxRate) / 100;
-  return { subtotal, tax, total: Math.round((taxable + tax) * 100) / 100 };
+/** Subtotal, GST and total of lines (each line may have its own GST rate). */
+export function totals(lines: Line[], taxRate: number, discount = 0, inclusive = false) {
+  const b = computeBill({ lines, taxRate, discount, inclusive });
+  return { subtotal: b.subtotal, tax: b.tax, total: b.total };
 }
 
 export function timeAgo(iso: string) {
@@ -136,11 +136,21 @@ export function priceLabel(it: Pick<Item, "price" | "variants">) {
 }
 
 /** Same item + same size = same cart line. */
-export const lineKey = (l: Pick<Line, "item_id" | "variant" | "name">) => `${l.item_id ?? l.name}::${l.variant ?? ""}`;
+export const lineKey = (l: Pick<Line, "item_id" | "variant" | "name" | "addons" | "note">) => `${l.item_id ?? l.name}::${l.variant ?? ""}::${(l.addons ?? []).map((a) => a.name).join("+")}::${l.note ?? ""}`;
 
 /** Cart line for an item, with the chosen size if any. */
-export function lineFor(it: Pick<Item, "id" | "name" | "price">, v?: Variant | null): Line {
-  return v ? { item_id: it.id, name: `${it.name} (${v.name})`, price: v.price, qty: 1, variant: v.name } : { item_id: it.id, name: it.name, price: it.price, qty: 1 };
+export function lineFor(it: Pick<Item, "id" | "name" | "price"> & Partial<Pick<Item, "tax_rate" | "hsn" | "unit" | "station">>, v?: Variant | null, addons: ChosenAddon[] = []): Line {
+  const extra = addons.reduce((s, a) => s + (Number(a.price) || 0), 0);
+  const base: Line = v ? { item_id: it.id, name: `${it.name} (${v.name})`, price: v.price, qty: 1, variant: v.name } : { item_id: it.id, name: it.name, price: it.price, qty: 1 };
+  if (addons.length) {
+    base.addons = addons;
+    base.price = Math.round((base.price + extra) * 100) / 100;
+  }
+  if (it.tax_rate !== undefined && it.tax_rate !== null) base.tax_rate = Number(it.tax_rate);
+  if (it.hsn) base.hsn = it.hsn;
+  if (it.unit && it.unit !== "pcs") base.unit = it.unit;
+  if (it.station) base.station = it.station;
+  return base;
 }
 
 /** Extra time after a paid plan ends before limits drop (covers a late autopay charge). */

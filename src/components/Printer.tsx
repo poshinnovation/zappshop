@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { isAndroid, isIOS, openPrintHelp } from "@/components/PrintHelp";
 import { Button, errMsg, Modal, toast } from "@/components/ui";
 import { bluetoothSupported, connectPrinter, forgetPrinter, loadPrinter, printBytes, printerLog, printInBackground, setAutoPrint, setPaperWidth, usePrinter } from "@/lib/bt-printer";
-import { kotBytes, receiptBytes, testPageBytes } from "@/lib/escpos";
+import { kotBytes, kotLines, receiptBytes, testPageBytes } from "@/lib/escpos";
+import { drawerOn, getStation, setDrawer, setStation } from "@/lib/station";
 import { APK_URL, isNativeApp } from "@/lib/native";
 import type { Invoice, Order, Store } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -53,14 +54,14 @@ export async function printTicket(order: Order, opts: TicketOpts) {
 /** New orders arrived: print them by themselves if "Auto-print" is on. */
 export function autoPrintOrders(orders: Order[], opts: TicketOpts) {
   if (!orders.length || !bluetoothSupported() || !usePrinter.getState().autoPrint) return;
-  for (const o of orders)
+  for (const o of orders.filter((x) => kotLines(x.lines).length > 0))
     printInBackground((width) => kotBytes(o, { ...opts, width }))
       .then((done) => done && toast.success(`Order #${o.number} printed ✓`))
       .catch((e) => toast.error(`Order #${o.number} not printed: ${errMsg(e)}`));
 }
 
 /** Small status button: "Printer ✓ pocketPOS" / "Connect printer". Opens the printer settings. */
-export function PrinterChip({ className, dark, kitchen }: { className?: string; dark?: boolean; kitchen?: boolean }) {
+export function PrinterChip({ className, dark, kitchen, stations }: { className?: string; dark?: boolean; kitchen?: boolean; stations?: string[] }) {
   const ok = useBluetooth();
   const { status, name, remembered, autoPrint } = usePrinter();
   const [open, setOpen] = useState(false);
@@ -95,12 +96,47 @@ export function PrinterChip({ className, dark, kitchen }: { className?: string; 
         {kitchen && autoPrint && <span className="rounded-full bg-current/10 px-1.5 text-[10px]">AUTO</span>}
         {on && <Check className="size-3.5" />}
       </button>
-      <PrinterSettings open={open} onClose={() => setOpen(false)} kitchen={kitchen} />
+      <PrinterSettings open={open} onClose={() => setOpen(false)} kitchen={kitchen} stations={stations} />
     </>
   );
 }
 
-export function PrinterSettings({ open, onClose, kitchen }: { open: boolean; onClose: () => void; kitchen?: boolean }) {
+/** This device: which kitchen section it shows / prints, and the cash drawer. */
+export function DeviceOptions({ stations, kitchen }: { stations: string[]; kitchen?: boolean }) {
+  const [station, setSt] = useState("");
+  const [drawer, setDr] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read this device's saved choice
+    setSt(getStation());
+    setDr(drawerOn());
+  }, []);
+  return (
+    <div className="space-y-2">
+      {stations.length > 0 && (
+        <label className="block rounded-2xl bg-mist p-4" data-testid="station-pick">
+          <span className="block font-bold">Kitchen section on this device</span>
+          <span className="block text-xs text-ink/55">Shows and prints only these dishes (e.g. a bar tablet gets only drinks).</span>
+          <select className="mt-2 h-10 w-full rounded-xl border border-ink/10 bg-white px-2 text-sm" value={station} onChange={(e) => { setStation(e.target.value); setSt(e.target.value); toast.success(e.target.value ? `This device: ${e.target.value} only` : "This device: all dishes"); }}>
+            <option value="">All dishes</option>
+            <option value="Main kitchen">Main kitchen (dishes without a section)</option>
+            {stations.map((st) => <option key={st} value={st}>{st}</option>)}
+          </select>
+        </label>
+      )}
+      {!kitchen && (
+        <label className="flex cursor-pointer items-center gap-3 rounded-2xl bg-mist p-4" data-testid="drawer-toggle">
+          <span className="min-w-0 flex-1">
+            <span className="block font-bold">Open cash drawer</span>
+            <span className="block text-xs text-ink/55">For drawers plugged into the receipt printer: opens on cash bills.</span>
+          </span>
+          <input type="checkbox" className="size-6 accent-zpurple" checked={drawer} onChange={(e) => { setDrawer(e.target.checked); setDr(e.target.checked); }} />
+        </label>
+      )}
+    </div>
+  );
+}
+
+export function PrinterSettings({ open, onClose, kitchen, stations = [] }: { open: boolean; onClose: () => void; kitchen?: boolean; stations?: string[] }) {
   const { status, name, width, remembered, autoPrint } = usePrinter();
   const on = status === "connected" || status === "printing";
   const [busy, setBusy] = useState(false);
@@ -159,6 +195,8 @@ export function PrinterSettings({ open, onClose, kitchen }: { open: boolean; onC
             <input type="checkbox" className="size-6 accent-zpurple" checked={autoPrint} onChange={(e) => setAutoPrint(e.target.checked)} data-testid="auto-print-toggle" />
           </label>
         )}
+
+        <DeviceOptions stations={stations} kitchen={kitchen} />
 
         <div>
           <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink/50">Paper size</p>

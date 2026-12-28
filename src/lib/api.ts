@@ -8,10 +8,14 @@
  */
 
 import { IS_DEMO } from "./config";
-import { buildSeed, defaultDesign, type DemoDB } from "./seed";
+import { defaultDesign } from "./seed";
 import { supabase } from "./supabase";
 import type {
+  Access,
   BusinessType,
+  ChosenAddon,
+  OrderType,
+  PayMethod,
   Category,
   DiningTable,
   Invoice,
@@ -27,50 +31,11 @@ import type {
   KitchenSession,
   TrackedOrder,
 } from "./types";
-import { cleanLines, fileToDataUrl, slugify, totals, uid, variantsOf } from "./utils";
+import { cleanLines, fileToDataUrl, slugify, uid, variantsOf } from "./utils";
 
-const DB_KEY = "zappshop-demo-db-v1";
-const SESSION_KEY = "zappshop-demo-session";
-const IMPERSONATE_KEY = "zappshop-impersonate";
-const CHANGE_EVENT = "zappshop-change";
-
-/* ------------------------------------------------------------------ */
-/* Demo storage                                                        */
-/* ------------------------------------------------------------------ */
-
-function load(): DemoDB {
-  const raw = localStorage.getItem(DB_KEY);
-  if (raw) {
-    try {
-      return JSON.parse(raw) as DemoDB;
-    } catch {
-      /* fall through and reseed */
-    }
-  }
-  const db = buildSeed();
-  localStorage.setItem(DB_KEY, JSON.stringify(db));
-  return db;
-}
-
-function save(db: DemoDB) {
-  try {
-    localStorage.setItem(DB_KEY, JSON.stringify(db));
-  } catch {
-    throw new Error("Browser storage is full. Use smaller images or connect Supabase.");
-  }
-  window.dispatchEvent(new Event(CHANGE_EVENT));
-}
-
-function mutate<T>(fn: (db: DemoDB) => T): T {
-  const db = load();
-  const out = fn(db);
-  save(db);
-  return out;
-}
-
-function demoUserId() {
-  return localStorage.getItem(SESSION_KEY);
-}
+import { CHANGE_EVENT, DB_KEY, demoActor, demoAudit, demoInvoiceEffects, demoUserId, IMPERSONATE_KEY, load, mutate, normPhone, SESSION_KEY } from "./demo-db";
+import { computeBill, isLoose, settingsOf } from "./gst";
+import { OWNER_ACCESS } from "./perms";
 
 function fail(error: { message: string } | null) {
   if (error) throw new Error(error.message);
@@ -223,19 +188,66 @@ export function setImpersonation(storeId: string | null) {
   else localStorage.removeItem(IMPERSONATE_KEY);
 }
 
-export async function getMyStore(): Promise<Store | null> {
+/** Message shown when the database is missing the latest update. */
+export const DB_UPDATE = "Database update needed: run supabase/015_pos_suite.sql in Supabase (SQL Editor → New query → paste → Run).";
+const needsUpdate = (e: { message: string; code?: string } | null, fn: string) => !!e && new RegExp(`${fn}|PGRST202|schema cache|does not exist`, "i").test(`${e.message} ${e.code ?? ""}`);
+
+const CURRENT_KEY = "zappshop-current-store";
+export type Membership = { store: Store; access: Access };
+
+/** Choose which outlet the dashboard shows (owners with several stores, or staff of several shops). */
+export function setCurrentStore(id: string) {
+  localStorage.setItem(CURRENT_KEY, id);
+}
+
+/** Every store this person can open: their own (as owner) and where they are staff. */
+export async function myMemberships(): Promise<Membership[]> {
   const me = await getSession();
-  if (!me) return null;
+  if (!me) return [];
   const imp = getImpersonation();
+  const owner = (store: Store): Membership => ({ store, access: { ...OWNER_ACCESS, name: me.full_name } });
   if (IS_DEMO) {
     const db = load();
-    if (imp && me.role === "super_admin") return db.stores.find((s) => s.id === imp) ?? null;
-    return db.stores.find((s) => s.owner_id === me.id) ?? null;
+    if (imp && me.role === "super_admin") {
+      const st = db.stores.find((s) => s.id === imp);
+      return st ? [owner(st)] : [];
+    }
+    const own = db.stores.filter((s) => s.owner_id === me.id).map(owner);
+    const staff = (db.staff ?? [])
+      .filter((t) => t.active && t.email.toLowerCase() === me.email.toLowerCase())
+      .flatMap((t) => {
+        const st = db.stores.find((x) => x.id === t.store_id);
+        return st && !own.some((o) => o.store.id === st.id) ? [{ store: st, access: { role: t.role, perms: t.perms, name: t.name } }] : [];
+      });
+    return [...own, ...staff];
   }
-  let q = supabase().from("stores").select("*");
-  q = imp && me.role === "super_admin" ? q.eq("id", imp) : q.eq("owner_id", me.id);
-  const { data } = await q.limit(1).maybeSingle();
-  return (data as Store) ?? null;
+  if (imp && me.role === "super_admin") {
+    const { data } = await supabase().from("stores").select("*").eq("id", imp).maybeSingle();
+    return data ? [owner(data as Store)] : [];
+  }
+  const [own, mem] = await Promise.all([
+    supabase().from("stores").select("*").eq("owner_id", me.id).order("created_at"),
+    supabase().rpc("my_memberships"),
+  ]);
+  const out = ((own.data ?? []) as Store[]).map(owner);
+  if (!mem.error) {
+    for (const m of (mem.data ?? []) as { store: Store; role: Access["role"]; perms: Access["perms"]; name: string }[]) {
+      if (!out.some((o) => o.store.id === m.store.id)) out.push({ store: m.store, access: { role: m.role, perms: m.perms ?? [], name: m.name } });
+    }
+  }
+  return out;
+}
+
+/** The store the dashboard is showing, with what this person may do there. */
+export async function getMyAccess(): Promise<Membership | null> {
+  const list = await myMemberships();
+  if (!list.length) return null;
+  const cur = typeof window === "undefined" ? null : localStorage.getItem(CURRENT_KEY);
+  return list.find((m) => m.store.id === cur) ?? list[0];
+}
+
+export async function getMyStore(): Promise<Store | null> {
+  return (await getMyAccess())?.store ?? null;
 }
 
 export async function createStore(input: { name: string; businessType: BusinessType }): Promise<Store> {
@@ -255,6 +267,7 @@ export async function createStore(input: { name: string; businessType: BusinessT
     plan_expires_at: null,
     status: "active",
     design: defaultDesign(input.name),
+    settings: {},
   };
   localStorage.removeItem("zappshop-pending-store");
   if (IS_DEMO) {
@@ -264,13 +277,23 @@ export async function createStore(input: { name: string; businessType: BusinessT
       while (db.stores.some((s) => s.slug === slug)) slug = `${base}-${n++}`;
       const row: Store = { ...store, slug, id: uid(), created_at: new Date().toISOString() };
       db.stores.push(row);
+      localStorage.setItem(CURRENT_KEY, row.id);
       return row;
     });
   }
   for (let n = 1; n < 20; n++) {
     const slug = n === 1 ? base : `${base}-${n}`;
-    const { data, error } = await supabase().from("stores").insert({ ...store, slug }).select().single();
-    if (!error) return data as Store;
+    let { data, error } = await supabase().from("stores").insert({ ...store, slug }).select().single();
+    // Database not updated yet (015): no settings column.
+    if (error && /settings/i.test(error.message)) {
+      const { settings: _s, ...rest } = store;
+      void _s;
+      ({ data, error } = await supabase().from("stores").insert({ ...rest, slug }).select().single());
+    }
+    if (!error) {
+      localStorage.setItem(CURRENT_KEY, (data as Store).id);
+      return data as Store;
+    }
     if (!error.message.includes("duplicate")) throw new Error(error.message);
   }
   throw new Error("Could not find a free store link. Try another name.");
@@ -372,8 +395,10 @@ export async function saveItem(row: Partial<Item> & { store_id: string }): Promi
   try {
     return await upsert("items", clean);
   } catch (e) {
+    const msg = String((e as Error).message);
+    if (/tax_rate|hsn|barcode|track_stock|addons|recipe|station|column/i.test(msg) && !/variants/i.test(msg)) throw new Error(DB_UPDATE);
     // Database not updated yet (006_item_sizes.sql): save without sizes if there are none.
-    if (!sizes.length && /variants/i.test(String((e as Error).message))) {
+    if (!sizes.length && /variants/i.test(msg)) {
       const { variants: _v, ...rest } = clean;
       void _v;
       return upsert("items", rest);
@@ -383,7 +408,15 @@ export async function saveItem(row: Partial<Item> & { store_id: string }): Promi
 }
 
 /** One row of a menu import: category, name, price, optional description / veg / sizes. */
-export type MenuImportRow = { category: string; name: string; price: number; description?: string; is_veg?: boolean | null; variants?: { name: string; price: number }[] };
+export type MenuImportRow = {
+  category: string; name: string; price: number; description?: string; is_veg?: boolean | null; variants?: { name: string; price: number }[];
+} & Partial<Pick<Item, "tax_rate" | "hsn" | "code" | "barcode" | "unit" | "mrp" | "cost" | "track_stock" | "stock" | "station">>;
+
+/** The optional columns of an import row that should be saved on the item. */
+const importExtras = (r: MenuImportRow) => {
+  const keys = ["tax_rate", "hsn", "code", "barcode", "unit", "mrp", "cost", "track_stock", "station"] as const;
+  return Object.fromEntries(keys.filter((k) => r[k] !== undefined).map((k) => [k, r[k]])) as Partial<Item>;
+};
 
 /** Key used to match an import row to an existing item: same name in the same category. */
 export const importKey = (category: string | null | undefined, name: string) => `${(category ?? "").trim().toLowerCase()}::${name.trim().toLowerCase()}`;
@@ -420,12 +453,14 @@ export async function importMenu(storeId: string, rows: MenuImportRow[], onProgr
         ...match, price: r.price, variants: r.variants ?? [],
         ...(r.is_veg !== null && r.is_veg !== undefined ? { is_veg: r.is_veg } : {}),
         ...(r.description?.trim() ? { description: r.description.trim() } : {}),
+        ...importExtras(r),
       });
       updated++;
     } else {
       await saveItem({
         store_id: storeId, category_id: categoryId, name: r.name.trim(), price: r.price, description: r.description ?? "",
         image_url: "", is_veg: r.is_veg ?? null, available: true, sort: sort++, variants: r.variants ?? [],
+        ...importExtras(r), ...(r.stock !== undefined ? { stock: r.stock } : {}),
       });
       added++;
     }
@@ -519,11 +554,17 @@ export async function placeOrder(input: {
   lines: Line[];
   /** Private id of this phone page's visit: a finished visit can't order again. */
   visit?: string;
+  orderType?: OrderType;
+  address?: string;
+  /** Staff only: where the order came from (Swiggy, Zomato, phone…). */
+  source?: string;
 }): Promise<{ id: string | null; number: number }> {
+  const type = input.orderType ?? "dine_in";
   if (IS_DEMO) {
     return mutate((db) => {
       const store = db.stores.find((s) => s.id === input.storeId);
       if (!store || store.status !== "active") throw new Error("This store is not taking orders right now.");
+      if (type === "delivery" && !input.address?.trim()) throw new Error("Please add your delivery address.");
       if (input.visit) {
         const mine = db.orders.filter((o) => o.store_id === store.id && o.visit_id === input.visit);
         const finished = mine.some((o) => o.payment_status === "paid" && (o.status === "served" || !!o.bill_requested_at));
@@ -533,22 +574,68 @@ export async function placeOrder(input: {
       const lines = input.lines.map((l) => {
         const item = db.items.find((i) => i.id === l.item_id);
         if (!item) return l;
+        if (!item.available) throw new Error("An item in your cart is no longer available.");
         const sizes = variantsOf(item);
-        if (!sizes.length) return { ...l, name: item.name, price: item.price, variant: undefined };
-        const v = sizes.find((x) => x.name === l.variant);
-        if (!v) throw new Error(`Please choose a size for ${item.name}.`);
-        return { ...l, name: `${item.name} (${v.name})`, price: v.price };
+        let price = item.price;
+        let name = item.name;
+        let variant: string | undefined;
+        if (sizes.length) {
+          const v = sizes.find((x) => x.name === l.variant);
+          if (!v) throw new Error(`Please choose a size for ${item.name}.`);
+          price = v.price;
+          name = `${item.name} (${v.name})`;
+          variant = v.name;
+        }
+        const chosen: ChosenAddon[] = [];
+        for (const a of l.addons ?? []) {
+          const g = (item.addons ?? []).find((x) => x.name === a.group);
+          const o = g?.options.find((x) => x.name === a.name);
+          if (!g || !o) throw new Error(`An option for ${item.name} is no longer available.`);
+          chosen.push({ group: g.name, name: o.name, price: o.price });
+        }
+        for (const g of item.addons ?? []) {
+          const n = chosen.filter((c) => c.group === g.name).length;
+          if (n < (g.min || 0)) throw new Error(`Please choose ${g.name} for ${item.name}.`);
+          if (g.max > 0 && n > g.max) throw new Error(`Too many choices in ${g.name} for ${item.name}.`);
+        }
+        const qty = isLoose(item.unit) ? Math.round(Math.min(100, Math.max(0.01, l.qty)) * 1000) / 1000 : Math.max(1, Math.min(50, Math.floor(l.qty)));
+        if (item.track_stock && Number(item.stock ?? 0) < qty) throw new Error(`Only ${Math.max(0, Number(item.stock ?? 0))} left of ${item.name}.`);
+        const out: Line = { item_id: item.id, name, price: price + chosen.reduce((s, c) => s + c.price, 0), qty, tax_rate: item.tax_rate ?? store.tax_rate };
+        if (variant) out.variant = variant;
+        if (chosen.length) out.addons = chosen;
+        if (item.hsn) out.hsn = item.hsn;
+        if (item.unit && item.unit !== "pcs") out.unit = item.unit;
+        if (item.station) out.station = item.station;
+        if (l.note?.trim()) out.note = l.note.trim().slice(0, 100);
+        return out;
       });
-      const t = totals(lines, store.tax_rate);
+      const b = computeBill({ lines, taxRate: store.tax_rate, inclusive: !!settingsOf(store).taxInclusive });
       const number = Math.max(100, ...db.orders.filter((o) => o.store_id === store.id).map((o) => o.number)) + 1;
       const id = uid();
+      const me = db.profiles.find((p) => p.id === demoUserId());
       db.orders.push({
         id, store_id: store.id, number, table_label: input.tableLabel, customer_name: input.customerName,
-        customer_phone: input.customerPhone, note: input.note, lines, ...t, status: "new", payment_status: "unpaid", payment_mode: null, paid_at: null, created_at: new Date().toISOString(), visit_id: input.visit ?? null,
+        customer_phone: input.customerPhone, note: input.note, lines, subtotal: b.subtotal, tax: b.tax, total: b.total, status: "new", payment_status: "unpaid", payment_mode: null, paid_at: null, created_at: new Date().toISOString(), visit_id: input.visit ?? null,
+        order_type: type, address: input.address ?? "", source: me ? input.source ?? "" : "", staff_name: me ? demoActor(db, store.id) : "",
       });
       return { id, number };
     });
   }
+  const lineArgs = input.lines.map((l) => ({
+    item_id: l.item_id, qty: l.qty,
+    ...(l.variant ? { variant: l.variant } : {}),
+    ...(l.addons?.length ? { addons: l.addons.map((a) => ({ group: a.group, name: a.name })) } : {}),
+    ...(l.note?.trim() ? { note: l.note.trim() } : {}),
+  }));
+  const v3 = await supabase().rpc("place_order_v3", {
+    p_store_id: input.storeId, p_table: input.tableLabel, p_name: input.customerName, p_phone: input.customerPhone, p_note: input.note,
+    p_lines: lineArgs, p_visit: input.visit ?? null, p_type: type, p_address: input.address ?? "", p_source: input.source ?? "",
+  });
+  if (!v3.error) return v3.data as { id: string; number: number };
+  if (/visit has ended/i.test(v3.error.message)) throw new Error(VISIT_ENDED);
+  if (!needsUpdate(v3.error, "place_order_v3")) throw new Error(v3.error.message);
+  // Database not updated yet (015): older order function (no add-ons / delivery).
+  if (input.lines.some((l) => l.addons?.length) || type === "delivery") throw new Error("This store's menu is being updated. Please order from the staff for now.");
   const args = {
     p_store_id: input.storeId,
     p_table: input.tableLabel,
@@ -558,13 +645,11 @@ export async function placeOrder(input: {
     p_lines: input.lines.map((l) => ({ item_id: l.item_id, qty: l.qty, ...(l.variant ? { variant: l.variant } : {}) })),
   };
   let v2 = await supabase().rpc("place_order_v2", input.visit ? { ...args, p_visit: input.visit } : args);
-  // Database not updated yet (010): the order function doesn't take a visit id; send without it.
   if (v2.error && input.visit && /p_visit|PGRST202|schema cache|function/i.test(`${v2.error.message} ${v2.error.code ?? ""}`)) {
     v2 = await supabase().rpc("place_order_v2", args);
   }
   if (!v2.error) return v2.data as { id: string; number: number };
   if (/visit has ended/i.test(v2.error.message)) throw new Error(VISIT_ENDED);
-  // Database not updated yet (002_kitchen_and_tracking.sql): fall back, without tracking.
   if (!/place_order_v2|PGRST202|schema cache/i.test(`${v2.error.message} ${v2.error.code ?? ""}`)) throw new Error(v2.error.message);
   const { data, error } = await supabase().rpc("place_order", args);
   fail(error);
@@ -604,7 +689,7 @@ export async function requestBill(ids: string[]) {
  * all older bills (India time). Safe to call often; does nothing otherwise.
  */
 export async function purgeDayData(store: Store): Promise<void> {
-  if (store.design.keepRecords !== false) return;
+  if (store.design.keepRecords !== false || settingsOf(store).gstin?.trim()) return;
   if (IS_DEMO) {
     const cut = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
     cut.setHours(0, 0, 0, 0);
@@ -613,7 +698,7 @@ export async function purgeDayData(store: Store): Promise<void> {
     const cutTs = cut.getTime() - offset;
     mutate((db) => {
       db.orders = db.orders.filter((o) => o.store_id !== store.id || new Date(o.created_at).getTime() >= cutTs || (o.payment_status !== "paid" && o.status !== "cancelled" && new Date(o.created_at).getTime() >= cutTs - 86400000));
-      db.invoices = db.invoices.filter((i) => i.store_id !== store.id || new Date(i.created_at).getTime() >= cutTs);
+      db.invoices = db.invoices.filter((i) => i.store_id !== store.id || new Date(i.created_at).getTime() >= cutTs || i.tax > 0 || i.status === "due");
     });
     return;
   }
@@ -649,23 +734,27 @@ export async function settleOrders(storeId: string, ids: string[], mode: Payment
     if (!open.length) throw new Error("Nothing to pay");
     const merged = new Map<string, Line>();
     open.flatMap((o) => cleanLines(o.lines)).forEach((l) => {
-      const k = `${l.item_id}|${l.name}|${l.price}`;
+      const { qty: _q, ...rest } = l;
+      void _q;
+      const k = JSON.stringify(rest);
       const ex = merged.get(k);
       if (ex) ex.qty += l.qty;
       else merged.set(k, { ...l });
     });
-    const sub = open.reduce((s, o) => s + o.subtotal, 0);
-    const tax = open.reduce((s, o) => s + o.tax, 0);
-    const total = open.reduce((s, o) => s + o.total, 0);
-    const label = open.find((o) => o.table_label)?.table_label;
+    const store = db.stores.find((s) => s.id === storeId)!;
+    const b = computeBill({ lines: [...merged.values()], taxRate: store.tax_rate, inclusive: !!settingsOf(store).taxInclusive, interState: !!settingsOf(store).interState });
+    const label = open.find((o) => o.table_label)?.table_label ?? null;
     const name = open.find((o) => o.customer_name)?.customer_name ?? (label ? `Table ${label}` : "");
     const inv = mutate((d) => {
       const number = Math.max(1000, ...d.invoices.filter((i) => i.store_id === storeId).map((i) => i.number)) + 1;
       const row: Invoice = {
         id: uid(), store_id: storeId, number, customer_name: name, customer_phone: open.find((o) => o.customer_phone)?.customer_phone ?? "",
-        lines: [...merged.values()], subtotal: sub, discount: 0, tax, total, payment_mode: mode, created_at: new Date().toISOString(),
+        lines: [...merged.values()], subtotal: b.subtotal, discount: 0, tax: b.tax, total: b.total, payment_mode: mode, created_at: new Date().toISOString(),
+        cgst: b.cgst, sgst: b.sgst, igst: b.igst, tax_breakup: b.tax_breakup, tax_inclusive: !!settingsOf(store).taxInclusive, payments: [{ mode: mode as PayMethod, amount: b.total }],
+        status: "paid", order_type: open[0].order_type ?? "dine_in", table_label: label, order_ids: open.map((o) => o.id), staff_name: demoActor(d, storeId), points_earned: 0,
       };
       d.invoices.push(row);
+      demoInvoiceEffects(d, row, 1);
       d.orders.forEach((o) => {
         if (open.some((x) => x.id === o.id)) {
           o.payment_status = "paid";
@@ -821,6 +910,9 @@ export function subscribe(storeId: string, cb: () => void): () => void {
   const channel = supabase()
     .channel(`orders-${storeId}-${uid()}`)
     .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `store_id=eq.${storeId}` }, cb)
+    .on("postgres_changes", { event: "*", schema: "public", table: "service_requests", filter: `store_id=eq.${storeId}` }, cb)
+    .on("postgres_changes", { event: "*", schema: "public", table: "invoices", filter: `store_id=eq.${storeId}` }, cb)
+    .on("postgres_changes", { event: "*", schema: "public", table: "reservations", filter: `store_id=eq.${storeId}` }, cb)
     .subscribe();
   return () => {
     supabase().removeChannel(channel);
@@ -831,53 +923,107 @@ export function subscribe(storeId: string, cb: () => void): () => void {
 /* Invoices (Quick Bill)                                               */
 /* ------------------------------------------------------------------ */
 
-export async function listInvoices(storeId: string): Promise<Invoice[]> {
-  if (IS_DEMO) {
-    return load()
-      .invoices.filter((i) => i.store_id === storeId)
-      .map((i) => ({ ...i, lines: cleanLines(i.lines) }))
-      .sort((a, b) => b.created_at.localeCompare(a.created_at));
-  }
-  const { data, error } = await supabase()
-    .from("invoices")
-    .select("*")
-    .eq("store_id", storeId)
-    .order("created_at", { ascending: false })
-    .limit(500);
-  fail(error);
-  return ((data ?? []) as Invoice[]).map((i) => ({ ...i, lines: cleanLines(i.lines), subtotal: Number(i.subtotal), discount: Number(i.discount), tax: Number(i.tax), total: Number(i.total) }));
+/** Numbers arrive as strings from the database; older bills lack the newer fields. */
+export function normInvoice(i: Invoice): Invoice {
+  const n = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
+  return {
+    ...i,
+    lines: cleanLines(i.lines),
+    subtotal: n(i.subtotal), discount: n(i.discount), tax: n(i.tax), total: n(i.total),
+    service_charge: n(i.service_charge), packaging: n(i.packaging), delivery_charge: n(i.delivery_charge), round_off: n(i.round_off),
+    cgst: n(i.cgst), sgst: n(i.sgst), igst: n(i.igst), commission: n(i.commission), points_earned: n(i.points_earned), points_redeemed: n(i.points_redeemed),
+    tax_breakup: (i.tax_breakup ?? []).map((t) => ({ rate: n(t.rate), taxable: n(t.taxable), tax: n(t.tax) })),
+    payments: (i.payments?.length ? i.payments : [{ mode: (["cash", "upi", "card", "due", "online"].includes(i.payment_mode) ? i.payment_mode : "cash") as PayMethod, amount: n(i.total) }]).map((p) => ({ mode: p.mode, amount: n(p.amount) })),
+    status: i.status ?? "paid",
+    hidden: !!i.hidden,
+  };
 }
 
-export async function createInvoice(input: {
-  storeId: string;
-  taxRate: number;
-  customerName: string;
-  customerPhone: string;
-  lines: Line[];
-  discount: number;
-  paymentMode: PaymentMode;
-}): Promise<Invoice> {
-  const t = totals(input.lines, input.taxRate, input.discount);
-  const row = {
-    store_id: input.storeId,
-    customer_name: input.customerName,
-    customer_phone: input.customerPhone,
-    lines: input.lines,
-    discount: input.discount,
-    payment_mode: input.paymentMode,
-    ...t,
-  };
+/**
+ * Bills of a store, newest first. With from / to: every bill in that time
+ * (for reports and exports); without: the latest 500.
+ */
+export async function listInvoices(storeId: string, opts: { from?: Date; to?: Date; includeHidden?: boolean } = {}): Promise<Invoice[]> {
+  const inRange = (iso: string) => (!opts.from || new Date(iso) >= opts.from) && (!opts.to || new Date(iso) < opts.to);
+  if (IS_DEMO) {
+    return load()
+      .invoices.filter((i) => i.store_id === storeId && inRange(i.created_at) && (opts.includeHidden || !i.hidden))
+      .map(normInvoice)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+  const out: Invoice[] = [];
+  const page = 1000;
+  const max = opts.from ? 50000 : 500;
+  for (let offset = 0; offset < max; offset += page) {
+    let q = supabase().from("invoices").select("*").eq("store_id", storeId);
+    if (opts.from) q = q.gte("created_at", opts.from.toISOString());
+    if (opts.to) q = q.lt("created_at", opts.to.toISOString());
+    const { data, error } = await q.order("created_at", { ascending: false }).range(offset, Math.min(offset + page, max) - 1);
+    fail(error);
+    const rows = (data ?? []) as Invoice[];
+    out.push(...rows.map(normInvoice));
+    if (rows.length < page) break;
+  }
+  return opts.includeHidden ? out : out.filter((i) => !i.hidden);
+}
+
+/** A bill before it's saved (the server gives it a number). */
+export type BillDraft = Omit<Invoice, "id" | "number" | "store_id" | "created_at"> & { created_at?: string };
+
+/**
+ * Save bills (one, or several for a split bill) and mark the orders they pay for as paid.
+ * The database checks permissions, payments, credit and loyalty points.
+ */
+export async function saveBills(storeId: string, bills: BillDraft[], orderIds: string[] = []): Promise<Invoice[]> {
+  if (!bills.length) throw new Error("Nothing to bill");
   if (IS_DEMO) {
     return mutate((db) => {
-      const number = Math.max(1000, ...db.invoices.filter((i) => i.store_id === input.storeId).map((i) => i.number)) + 1;
-      const inv: Invoice = { ...row, id: uid(), number, created_at: new Date().toISOString() };
-      db.invoices.push(inv);
-      return inv;
+      const store = db.stores.find((s) => s.id === storeId);
+      if (!store) throw new Error("Store not found");
+      const out: Invoice[] = [];
+      for (const b of bills) {
+        if (b.local_id) {
+          const ex = db.invoices.find((i) => i.store_id === storeId && i.local_id === b.local_id);
+          if (ex) { out.push(normInvoice(ex)); continue; }
+        }
+        const payments = b.payments?.length ? b.payments : [{ mode: (b.payment_mode === "mixed" ? "cash" : b.payment_mode) as PayMethod, amount: b.total }];
+        const paid = payments.reduce((s, p) => s + Number(p.amount), 0);
+        if (Math.abs(paid - b.total) > 0.05) throw new Error(`Payments (${paid}) don't add up to the bill total (${b.total}).`);
+        const due = payments.filter((p) => p.mode === "due").reduce((s, p) => s + Number(p.amount), 0);
+        if (due > 0 && normPhone(b.customer_phone).length !== 10) throw new Error("Add the customer's mobile number to put a bill on credit (due).");
+        const lo = settingsOf(store).loyalty;
+        const points_earned = lo?.enabled ? Math.floor((Math.max(0, b.total - due) / 100) * (lo.earnPer100 || 0)) : 0;
+        if (b.points_redeemed) {
+          const c = (db.customers ?? []).find((x) => x.store_id === storeId && x.phone === normPhone(b.customer_phone));
+          if (!c || c.points < b.points_redeemed) throw new Error("The customer doesn't have enough loyalty points.");
+        }
+        const number = Math.max(1000, ...db.invoices.filter((i) => i.store_id === storeId).map((i) => i.number)) + 1;
+        const inv: Invoice = {
+          ...b, id: uid(), store_id: storeId, number, payments, status: due > 0 ? "due" : "paid", points_earned, hidden: false, voided_at: null, void_reason: "",
+          staff_name: demoActor(db, storeId), order_ids: orderIds, created_at: b.created_at ?? new Date().toISOString(),
+        };
+        delete inv.pending;
+        db.invoices.push(inv);
+        demoInvoiceEffects(db, inv, 1);
+        if (inv.discount > 0) demoAudit(db, storeId, "discount", { bill: inv.number, amount: inv.discount, reason: inv.discount_reason ?? "", total: inv.total });
+        out.push(normInvoice(inv));
+      }
+      if (orderIds.length) {
+        db.orders.forEach((o) => {
+          if (o.store_id === storeId && orderIds.includes(o.id) && o.payment_status !== "paid" && o.status !== "cancelled") {
+            o.payment_status = "paid";
+            o.payment_mode = out[0].payment_mode;
+            o.paid_at = new Date().toISOString();
+          }
+        });
+      }
+      return out;
     });
   }
-  const { data, error } = await supabase().from("invoices").insert(row).select().single();
+  const { data, error } = await supabase().rpc("save_invoices", { p_store: storeId, p_bills: bills.map(({ pending: _p, ...b }) => (void _p, b)), p_order_ids: orderIds });
+  if (needsUpdate(error, "save_invoices")) throw new Error(DB_UPDATE);
   fail(error);
-  return data as Invoice;
+  return ((data ?? []) as Invoice[]).map(normInvoice);
 }
 
 /* ------------------------------------------------------------------ */

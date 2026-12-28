@@ -1,4 +1,16 @@
 import type {
+  Attendance,
+  AuditEntry,
+  Coupon,
+  Customer,
+  Feedback,
+  Ingredient,
+  Purchase,
+  Reservation,
+  ServiceRequest,
+  StaffMember,
+  StockMove,
+  Vendor,
   Category,
   DiningTable,
   Invoice,
@@ -19,6 +31,19 @@ export type DemoDB = {
   invoices: Invoice[];
   /** storeId → kitchen code (demo mode only) */
   kitchen?: Record<string, string>;
+  staff?: StaffMember[];
+  customers?: Customer[];
+  coupons?: Coupon[];
+  ingredients?: Ingredient[];
+  vendors?: Vendor[];
+  purchases?: Purchase[];
+  stock_moves?: StockMove[];
+  reservations?: Reservation[];
+  feedback?: Feedback[];
+  service_requests?: ServiceRequest[];
+  audit_log?: AuditEntry[];
+  attendance?: Attendance[];
+  secrets?: Record<string, { api_key_hint: string; webhook_url: string; webhook_secret: string }>;
 };
 
 export function defaultDesign(name: string, overrides: Partial<StoreDesign> = {}): StoreDesign {

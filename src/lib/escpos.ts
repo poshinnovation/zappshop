@@ -6,14 +6,16 @@
  * and so is the UPI QR code.
  */
 import QRCode from "qrcode";
-import type { Invoice, Store } from "./types";
+import { billTitle, footerText, infoLines, lineDetail, loyaltyText, paymentText, shopLines, showBranding, totalRows, TYPE_LABEL } from "./bill-format";
+import { dueOf, qtyLabel } from "./gst";
+import { drawerOn, forStation, getStation } from "./station";
+import type { Invoice, Line, Store } from "./types";
 import { cleanLines, upiLink } from "./utils";
 
 export type PaperWidth = 58 | 80;
 
 const ESC = 0x1b;
 const GS = 0x1d;
-const MODE: Record<string, string> = { cash: "CASH", upi: "UPI", card: "CARD" };
 
 /** Characters per line with the normal 12×24 font. */
 export const COLS: Record<PaperWidth, number> = { 58: 32, 80: 48 };
@@ -213,39 +215,48 @@ export function receiptBytes(store: Store, inv: Invoice, opts: { draft?: boolean
   const b = new Builder(width).init();
   const lines = cleanLines(inv.lines);
 
+  // Open the cash drawer (connected to the printer) for cash payments.
+  if (!draft && drawerOn() && inv.status !== "void" && (inv.payments ?? [{ mode: inv.payment_mode }]).some((p) => p.mode === "cash")) b.raw(ESC, 0x70, 0x00, 0x19, 0xfa);
+
   smartCenter(b, store.name, { bold: true, big: true });
-  if (store.address) wrap(plain(store.address), b.cols).forEach((l) => smartCenter(b, l));
-  if (store.phone) smartCenter(b, `Ph: ${store.phone}`);
+  for (const l of shopLines(store)) wrap(plain(l), b.cols).forEach((x) => smartCenter(b, x));
   b.rule();
+  if (inv.status === "void") b.align("center").size(2).bold(true).line("VOID").size(0).bold(false).align("left");
   b.bold(true);
-  b.row(draft ? opts.title ?? "Bill" : `Bill #${inv.number}`, "");
+  smartRow(b, billTitle(store, inv, draft, opts.title), "", { bold: true });
   b.bold(false);
   b.line(when(inv.created_at));
-  if (inv.customer_name) smartRow(b, `Customer: ${inv.customer_name}`, "");
+  for (const l of infoLines(inv)) smartRow(b, l, "");
   b.rule();
 
   for (const l of lines) {
-    smartRow(b, `${l.qty} x ${l.name}`, money(l.price * l.qty));
-    if (l.qty > 1) b.line(`    ${money(l.price)} each`);
+    smartRow(b, `${qtyLabel(l)} x ${l.name}`, money(l.price * l.qty));
+    const d = lineDetail(store, l);
+    if (d) wrap(plain(d), b.cols - 4).forEach((x) => smartRow(b, `    ${x}`, ""));
+    if (l.qty !== 1) b.line(`    ${money(l.price)} each`);
   }
   b.rule();
-  b.row("Subtotal", money(inv.subtotal));
-  if (inv.discount) b.row("Discount", "-" + money(inv.discount));
-  if (inv.tax) b.row(`Tax (${store.tax_rate}%)`, money(inv.tax));
-  b.size(1).bold(true).row(draft ? "AMOUNT DUE" : "TOTAL", money(inv.total)).bold(false).size(0);
+  for (const r of totalRows(store, inv, draft)) {
+    if (r.bold) b.size(1).bold(true).row(r.label, money(inv.total)).bold(false).size(0);
+    else smartRow(b, r.label, plain(r.value).replace(/₹/g, "Rs."));
+  }
   b.feed(1).align("center").bold(true);
-  b.line(draft ? "** NOT PAID YET **" : `PAID - ${MODE[inv.payment_mode] ?? String(inv.payment_mode).toUpperCase()}`);
+  b.line(draft ? "** NOT PAID YET **" : plain(paymentText(inv)).replace(/₹/g, "Rs.").toUpperCase());
   b.bold(false).align("left");
+  const loyal = loyaltyText(inv);
+  if (loyal) b.align("center").line(plain(loyal)).align("left");
 
-  if (draft && store.upi_id) {
+  const due = draft ? inv.total : dueOf(inv);
+  if (due > 0 && store.upi_id && inv.status !== "void") {
     b.feed(1);
-    const qr = qrPicture(upiLink(store.upi_id, store.name, inv.total, `${store.name} bill`), width);
+    const qr = qrPicture(upiLink(store.upi_id, store.name, due, `${store.name} bill`), width);
     b.image(qr.bits, qr.w, qr.h);
     b.align("center").line("Scan to pay by UPI").line(plain(store.upi_id)).align("left");
   }
 
   b.rule();
-  b.align("center").line("Thank you! Visit again").line("Powered by ZappShop").align("left");
+  wrap(plain(footerText(store)), b.cols).forEach((x) => smartCenter(b, x));
+  if (showBranding(store)) b.align("center").line("Powered by ZappShop").align("left");
   b.feed(4).cut();
   return b.bytes();
 }
@@ -264,23 +275,33 @@ export function testPageBytes(width: PaperWidth) {
   return b.bytes();
 }
 
+/** Dishes of an order for this device's kitchen section ("" = all). */
+export function kotLines(lines: unknown, station = getStation()): Line[] {
+  return cleanLines(lines).filter((l) => forStation(l.station, station));
+}
+
 /** Kitchen ticket (KOT): big order number and table, items in large text, the note. No prices. */
 export function kotBytes(
-  order: { number: number; table_label: string | null; customer_name?: string; note?: string; lines: unknown; created_at: string },
-  opts: { noun?: string; storeName?: string; width?: PaperWidth } = {},
+  order: { number: number; table_label: string | null; customer_name?: string; note?: string; lines: unknown; created_at: string; order_type?: string; staff_name?: string },
+  opts: { noun?: string; storeName?: string; width?: PaperWidth; station?: string } = {},
 ) {
   const width = opts.width ?? 58;
+  const station = opts.station ?? getStation();
   const b = new Builder(width).init();
-  const lines = cleanLines(order.lines);
+  const lines = kotLines(order.lines, station);
   if (opts.storeName) smartCenter(b, opts.storeName);
   b.align("center").size(2).bold(true).line(`#${order.number}`).size(1);
-  smartCenter(b, order.table_label ? `${opts.noun ?? "Table"} ${order.table_label}` : "Counter / takeaway", { bold: true, big: true });
-  b.size(0).bold(false).align("center").line(when(order.created_at)).align("left");
+  const where = order.table_label ? `${opts.noun ?? "Table"} ${order.table_label}` : order.order_type && order.order_type !== "dine_in" ? TYPE_LABEL[order.order_type] ?? "Takeaway" : "Counter / takeaway";
+  smartCenter(b, where, { bold: true, big: true });
+  b.size(0).bold(false).align("center").line(when(order.created_at));
+  if (station) b.bold(true).line(`[ ${plain(station).toUpperCase()} ]`).bold(false);
+  b.align("left");
   if (order.customer_name) smartRow(b, `Customer: ${order.customer_name}`, "");
+  if (order.staff_name) smartRow(b, `Captain: ${order.staff_name}`, "");
   b.rule("=");
   b.size(1);
   for (const l of lines) {
-    const name = `${l.qty} x ${l.name}`;
+    const name = `${qtyLabel(l)} x ${l.name}`;
     if (isAscii(plain(name))) {
       b.bold(true);
       wrap(plain(name), b.cols).forEach((x) => b.line(x));
@@ -288,6 +309,12 @@ export function kotBytes(
     } else {
       const pic = textPicture(plain(name), "", width, { bold: true, big: true });
       if (pic) b.image(pic.bits, pic.w, pic.h);
+    }
+    const extra = [l.addons?.map((a) => `+ ${a.name}`).join(", "), l.note ? `NOTE: ${l.note}` : ""].filter(Boolean).join("  ");
+    if (extra) {
+      b.size(0);
+      wrap(plain(extra), b.cols - 2).forEach((x) => smartRow(b, `  ${x}`, "", { bold: true }));
+      b.size(1);
     }
   }
   b.size(0);

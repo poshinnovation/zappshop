@@ -116,6 +116,8 @@ export type Store = {
   plan_expires_at: string | null;
   status: "active" | "suspended";
   design: StoreDesign;
+  /** Billing, GST, loyalty and feature switches (stores.settings). */
+  settings?: StoreSettings;
   created_at: string;
 };
 
@@ -142,7 +144,37 @@ export type Item = {
   sort: number;
   /** Sizes. Empty or missing = one price (price). When set, price is the lowest size price. */
   variants?: Variant[];
+  /** GST % for this item; null/undefined = the store's default rate. */
+  tax_rate?: number | null;
+  /** HSN (goods) or SAC (services) code printed on GST bills. */
+  hsn?: string;
+  /** Short code typed at the counter for fast billing, e.g. "MC". */
+  code?: string;
+  barcode?: string;
+  /** pcs, kg, g, l, ml, plate… kg/g/l/ml allow decimal quantities. */
+  unit?: string;
+  mrp?: number | null;
+  /** Purchase / making cost, for profit reports. */
+  cost?: number | null;
+  track_stock?: boolean;
+  stock?: number;
+  /** Alert when stock falls to this level. */
+  low_stock?: number;
+  /** Extras the customer can pick (toppings, add-ons). */
+  addons?: AddonGroup[];
+  /** Raw materials used per 1 unit sold (deducted from stock). */
+  recipe?: RecipeLine[];
+  /** Kitchen section that prepares it (Kitchen, Bar, Bakery…). Empty = main kitchen. */
+  station?: string;
+  batch?: string;
+  expiry?: string | null;
 };
+
+export type AddonOption = { name: string; price: number };
+/** A choice on an item: "Extra toppings" (pick up to 3) or "Spice level" (pick 1). */
+export type AddonGroup = { name: string; min: number; max: number; options: AddonOption[] };
+export type ChosenAddon = { group: string; name: string; price: number };
+export type RecipeLine = { ingredient_id: string; qty: number };
 
 export type DiningTable = {
   id: string;
@@ -158,12 +190,23 @@ export type Line = {
   qty: number;
   /** Chosen size name, e.g. "Large". */
   variant?: string;
+  /** Chosen extras (their prices are already included in price). */
+  addons?: ChosenAddon[];
+  /** GST % of this line (missing = the store's default rate). */
+  tax_rate?: number;
+  hsn?: string;
+  unit?: string;
+  station?: string;
+  /** Cooking note for this dish. */
+  note?: string;
 };
 
 export type OrderStatus = "new" | "preparing" | "ready" | "served" | "cancelled";
 
 /** unpaid → claimed (customer says they paid by UPI) → paid (shop confirmed; bill created) */
 export type PaymentStatus = "unpaid" | "claimed" | "paid";
+
+export type OrderType = "dine_in" | "takeaway" | "delivery";
 
 export type Order = {
   id: string;
@@ -185,10 +228,22 @@ export type Order = {
   bill_requested_at?: string | null;
   /** Private id of the customer's phone page (one visit). */
   visit_id?: string | null;
+  order_type?: OrderType;
+  /** Delivery address (delivery orders). */
+  address?: string;
+  /** Where the order came from: "" (own: QR / website / staff), "swiggy", "zomato"… */
+  source?: string;
+  /** Staff member who took the order (captain app). */
+  staff_name?: string;
   created_at: string;
 };
 
-export type PaymentMode = "cash" | "upi" | "card";
+/** cash / upi / card; mixed = several methods (see payments); due = on credit (khata); online = paid to an aggregator. */
+export type PaymentMode = "cash" | "upi" | "card" | "mixed" | "due" | "online";
+export type PayMethod = "cash" | "upi" | "card" | "due" | "online";
+export type Payment = { mode: PayMethod; amount: number };
+export type TaxSlab = { rate: number; taxable: number; tax: number };
+export type InvoiceStatus = "paid" | "due" | "void";
 
 export type Invoice = {
   id: string;
@@ -203,7 +258,166 @@ export type Invoice = {
   total: number;
   payment_mode: PaymentMode;
   created_at: string;
+  /* ---- GST, charges and payments (optional: older bills don't have them) ---- */
+  order_type?: OrderType;
+  table_label?: string | null;
+  source?: string;
+  service_charge?: number;
+  packaging?: number;
+  delivery_charge?: number;
+  round_off?: number;
+  cgst?: number;
+  sgst?: number;
+  igst?: number;
+  tax_breakup?: TaxSlab[];
+  tax_inclusive?: boolean;
+  payments?: Payment[];
+  status?: InvoiceStatus;
+  void_reason?: string;
+  voided_at?: string | null;
+  /** Hidden from bill lists and reports (only shops not registered for GST, on 0% GST bills). */
+  hidden?: boolean;
+  discount_reason?: string;
+  coupon_code?: string;
+  points_redeemed?: number;
+  points_earned?: number;
+  customer_gstin?: string;
+  staff_name?: string;
+  note?: string;
+  order_ids?: string[];
+  /** Aggregator commission on this bill (₹), for payout reconciliation. */
+  commission?: number;
+  /** Set on bills made offline, so they sync only once. */
+  local_id?: string;
+  /** Bill made offline and not uploaded yet (never stored on the server). */
+  pending?: boolean;
 };
+
+/* ------------------------------------------------------------------ */
+/* Store settings (stores.settings)                                    */
+/* ------------------------------------------------------------------ */
+
+export type OrderSource = { id: string; name: string; commission: number };
+
+export type StoreSettings = {
+  /** GST number. Empty = not registered for GST. */
+  gstin?: string;
+  legalName?: string;
+  fssai?: string;
+  /** Prices already include GST (common in retail / MRP). */
+  taxInclusive?: boolean;
+  /** Customer in another state: IGST instead of CGST + SGST (default for bills). */
+  interState?: boolean;
+  /** Service charge % on dine-in bills (0 = off). */
+  serviceCharge?: number;
+  /** ₹ added to takeaway / delivery bills. */
+  packagingCharge?: number;
+  deliveryCharge?: number;
+  /** Minimum order for delivery (₹). */
+  minDelivery?: number;
+  /** Round the total to the nearest rupee. */
+  roundOff?: boolean;
+  /** Text printed at the bottom of bills. */
+  billFooter?: string;
+  /** Order types customers can choose on the website (dine-in is always on with a table QR). */
+  takeaway?: boolean;
+  delivery?: boolean;
+  callWaiter?: boolean;
+  reservations?: boolean;
+  feedback?: boolean;
+  loyalty?: { enabled: boolean; earnPer100: number; pointValue: number; minRedeem: number };
+  /** Aggregators / channels with their commission %. */
+  sources?: OrderSource[];
+  /** Kitchen sections, e.g. ["Kitchen", "Bar"]. */
+  stations?: string[];
+  /** Hide the "Powered by ZappShop" line on bills. */
+  hideBranding?: boolean;
+};
+
+/* ------------------------------------------------------------------ */
+/* Staff, customers, inventory, reservations…                          */
+/* ------------------------------------------------------------------ */
+
+export type StaffRole = "manager" | "cashier" | "captain" | "kitchen";
+export type Perm = "bill" | "orders" | "discount" | "void" | "delete" | "reports" | "menu" | "inventory" | "customers";
+
+export type StaffMember = {
+  id: string;
+  store_id: string;
+  email: string;
+  name: string;
+  role: StaffRole;
+  perms: Perm[];
+  active: boolean;
+  created_at: string;
+};
+
+/** Who is using the dashboard: the owner (all rights) or a staff member. */
+export type Access = { role: "owner" | StaffRole; perms: Perm[]; name: string };
+
+export type Customer = {
+  id: string;
+  store_id: string;
+  phone: string;
+  name: string;
+  email: string;
+  birthday: string | null;
+  gstin: string;
+  notes: string;
+  visits: number;
+  spent: number;
+  points: number;
+  /** Money the customer owes (bills on credit). */
+  due: number;
+  last_visit: string | null;
+  created_at: string;
+};
+
+export type Coupon = {
+  id: string;
+  store_id: string;
+  code: string;
+  kind: "percent" | "flat";
+  value: number;
+  min_bill: number;
+  max_discount: number;
+  expires_at: string | null;
+  max_uses: number;
+  used: number;
+  active: boolean;
+  created_at: string;
+};
+
+export type Ingredient = { id: string; store_id: string; name: string; unit: string; stock: number; low_stock: number; cost: number; created_at: string };
+
+export type Vendor = { id: string; store_id: string; name: string; phone: string; gstin: string; address: string; created_at: string };
+
+export type PurchaseLine = { kind: "item" | "ingredient"; ref_id: string; name: string; qty: number; cost: number };
+export type Purchase = { id: string; store_id: string; vendor_id: string | null; vendor_name: string; bill_no: string; lines: PurchaseLine[]; total: number; paid: boolean; note: string; created_at: string };
+
+export type StockMove = { id: string; store_id: string; item_id: string | null; ingredient_id: string | null; qty: number; reason: string; ref: string; created_at: string };
+
+export type Reservation = {
+  id: string;
+  store_id: string;
+  name: string;
+  phone: string;
+  party: number;
+  at: string;
+  note: string;
+  status: "requested" | "confirmed" | "seated" | "cancelled" | "no_show";
+  table_label: string;
+  source: string;
+  created_at: string;
+};
+
+export type Feedback = { id: string; store_id: string; rating: number; comment: string; name: string; phone: string; order_number: number | null; created_at: string };
+
+export type ServiceRequest = { id: string; store_id: string; table_label: string; kind: "waiter" | "water" | "bill"; done: boolean; created_at: string };
+
+export type AuditEntry = { id: string; store_id: string; actor: string; action: string; detail: Record<string, unknown>; created_at: string };
+
+export type Attendance = { id: string; store_id: string; user_id: string; name: string; clock_in: string; clock_out: string | null };
 
 export type PublicStore = {
   store: Store;
