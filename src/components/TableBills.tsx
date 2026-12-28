@@ -2,16 +2,16 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { Banknote, BadgeCheck, BellRing, Receipt as ReceiptIcon, Smartphone, Wallet } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { QrImage } from "@/components/QR";
 import { Receipt } from "@/components/Receipt";
 import { Modal } from "@/components/ui";
 import type { Invoice, Line, Order, OrderStatus, PaymentMode, Store } from "@/lib/types";
-import { cleanLines, cn, inr, spotFor, timeAgo, upiLink } from "@/lib/utils";
+import { cleanLines, cn, inr, lineKey, spotFor, timeAgo, upiLink } from "@/lib/utils";
 
 export type PayInfo = { name: string; upi_id: string; upiQr?: string; business_type: string };
 
-type Group = { key: string; label: string; orders: Order[]; total: number; claimed: boolean; requested: boolean; allServed: boolean; oldest: string };
+export type Group = { key: string; label: string; orders: Order[]; total: number; claimed: boolean; requested: boolean; allServed: boolean; oldest: string };
 
 const STATUS_LABEL: Record<OrderStatus, string> = { new: "New", preparing: "Cooking", ready: "Ready", served: "Served", cancelled: "Cancelled" };
 
@@ -38,13 +38,14 @@ export function openBills(orders: Order[], noun: string): Group[] {
 }
 
 /** Same dish across the table's orders merged into one line (2× Chai + 1× Chai → 3× Chai). */
-function mergedLines(g: Group): Line[] {
+export function mergedLines(g: Pick<Group, "orders">): Line[] {
   const map = new Map<string, Line>();
   g.orders.flatMap((o) => cleanLines(o.lines)).forEach((l) => {
-    const k = `${l.item_id}|${l.name}|${l.price}`;
+    const k = `${lineKey(l)}|${l.price}`;
     const ex = map.get(k);
     if (ex) ex.qty += l.qty;
     else map.set(k, { ...l });
+    if (ex) ex.qty = Math.round(ex.qty * 1000) / 1000;
   });
   return [...map.values()];
 }
@@ -68,7 +69,7 @@ function draftBill(g: Group, storeId: string): Invoice {
   };
 }
 
-export function TableBills({ orders, pay, store, onSettle, dark = false }: { orders: Order[]; pay: PayInfo; store?: Store | null; onSettle: (ids: string[], mode: PaymentMode) => Promise<void>; dark?: boolean }) {
+export function TableBills({ orders, pay, store, onSettle, dark = false, actions }: { orders: Order[]; pay: PayInfo; store?: Store | null; onSettle: (ids: string[], mode: PaymentMode) => Promise<void>; dark?: boolean; /** Extra buttons per bill (discount, split, move table). */ actions?: (g: Group, close: () => void) => ReactNode }) {
   const noun = spotFor(pay.business_type).Noun;
   const bills = openBills(orders, noun);
   const [busy, setBusy] = useState<string | null>(null);
@@ -120,7 +121,7 @@ export function TableBills({ orders, pay, store, onSettle, dark = false }: { ord
             <ul className={cn("mt-3 space-y-1 text-sm", dark ? "text-white/80" : "text-ink/75")} data-testid="bill-lines">
               {mergedLines(g).map((l, i) => (
                 <li key={i} className="flex justify-between gap-3">
-                  <span className="min-w-0"><b className={dark ? "text-zpink-soft" : "text-zpurple"}>{l.qty}×</b> {l.name}</span>
+                  <span className="min-w-0"><b className={dark ? "text-zpink-soft" : "text-zpurple"}>{l.qty}×</b> {l.name}{l.addons?.length ? <span className={cn("block text-[11px]", sub)}>+ {l.addons.map((a) => a.name).join(", ")}</span> : null}</span>
                   <span className="shrink-0 tabular-nums">{inr(l.price * l.qty)}</span>
                 </li>
               ))}
@@ -155,6 +156,7 @@ export function TableBills({ orders, pay, store, onSettle, dark = false }: { ord
                 <Smartphone className="size-4" /> Paid UPI
               </button>
             </div>
+            {actions && <div className="mt-2 flex flex-wrap gap-1.5">{actions(g, () => setView(null))}</div>}
           </motion.div>
         ))}
       </AnimatePresence>
@@ -175,6 +177,7 @@ export function TableBills({ orders, pay, store, onSettle, dark = false }: { ord
                 <Smartphone className="size-4" /> Mark paid · UPI
               </button>
             </div>
+            {actions && <div className="mt-2 flex flex-wrap gap-1.5">{actions(view, () => setView(null))}</div>}
           </div>
         )}
       </Modal>

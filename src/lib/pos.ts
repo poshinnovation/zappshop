@@ -93,7 +93,9 @@ async function listRows<C extends Coll>(c: C, storeId: string, o: ListOpts = {})
 }
 
 async function saveRow<C extends Coll>(c: C, row: Partial<Rows[C]> & { store_id: string }): Promise<Rows[C]> {
-  const full = { created_at: new Date().toISOString(), ...row, id: (row as { id?: string }).id ?? uid() } as unknown as Rows[C];
+  const given = Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined));
+  const isNew = !(row as { id?: string }).id;
+  const full = { ...(isNew ? { created_at: new Date().toISOString() } : {}), ...given, id: (row as { id?: string }).id ?? uid() } as unknown as Rows[C];
   if (IS_DEMO) {
     return mutate((db) => {
       const rows = coll(db, c);
@@ -548,4 +550,21 @@ export async function saveWebhook(storeId: string, url: string): Promise<string>
   const { error } = await supabase().from("store_secrets").upsert({ store_id: storeId, webhook_url: clean, webhook_secret: secret, updated_at: new Date().toISOString() });
   fail(error);
   return secret;
+}
+
+/* ---------------- Table transfer / merge ---------------- */
+
+/** Move open orders to another table (also merges two tables' bills into one). */
+export async function moveOrders(ids: string[], table: string | null) {
+  const label = table?.trim() || null;
+  if (IS_DEMO) {
+    mutate((db) => {
+      db.orders.forEach((o) => {
+        if (ids.includes(o.id)) o.table_label = label;
+      });
+    });
+    return;
+  }
+  const { error } = await supabase().from("orders").update({ table_label: label }).in("id", ids);
+  fail(error);
 }
