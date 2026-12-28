@@ -12,7 +12,7 @@ import { MODE_LABEL, TYPE_LABEL } from "@/lib/bill-format";
 import { canRemoveBill, dueOf, gstRegistered } from "@/lib/gst";
 import { useAsync, useLive } from "@/lib/hooks";
 import { pendingBills, syncPending, useOfflineSync } from "@/lib/offline";
-import { collectDue, deleteInvoice, hideInvoice, listDueBills, unhideInvoice, voidInvoice } from "@/lib/pos";
+import { collectDue, deleteInvoice, hideInvoice, listDueBills, sendWhatsappBill, unhideInvoice, voidInvoice } from "@/lib/pos";
 import type { Invoice, PayMethod } from "@/lib/types";
 import { cn, inr } from "@/lib/utils";
 
@@ -236,6 +236,11 @@ function BillActions({ inv, removable, onChanged, onGone }: { inv: Invoice; remo
           <Button variant="secondary" className="w-full" onClick={() => run("print", () => printBill(store, inv, { fallback: () => systemPrint(store, inv, false) }))} loading={busy === "print"}>
             <Printer className="size-4" /> Reprint
           </Button>
+          {store.settings?.waAuto !== undefined && inv.customer_phone && (
+            <Button variant="secondary" className="w-full" onClick={() => run("wa", async () => { await sendWhatsappBill(inv.id); toast.success("Sent on WhatsApp"); })} loading={busy === "wa"} data-testid="wa-send">
+              Send on WhatsApp Business
+            </Button>
+          )}
 
           {inv.status === "due" && can("bill") && (
             <div className="rounded-2xl bg-amber-50 p-3" data-testid="collect-due">

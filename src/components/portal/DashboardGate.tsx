@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3, Boxes, CalendarClock, ChefHat, ClipboardList, ExternalLink, FileText, Home, LayoutGrid, Lock, Palette, QrCode, Receipt, Settings, ShieldCheck, UserCog, Users, UtensilsCrossed } from "lucide-react";
+import { BarChart3, Boxes, CalendarClock, ChefHat, ClipboardList, ExternalLink, FileText, Home, LayoutGrid, Lock, Palette, QrCode, Receipt, Settings, ShieldCheck, UserCog, Users, UtensilsCrossed, LifeBuoy } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
@@ -13,6 +13,7 @@ import { Badge, Button, Card, errMsg, Field, Input, Logo, Spinner, toast } from 
 import { createStore, getImpersonation, getMyAccess, getSession, myMemberships, purgeDayData, setCurrentStore, setImpersonation, type Membership } from "@/lib/api";
 import { can } from "@/lib/perms";
 import type { BusinessType, Perm, Profile } from "@/lib/types";
+import { cached } from "@/lib/offline";
 import { activePlan, BUSINESS_TYPES, cn, PLANS } from "@/lib/utils";
 
 /** Sidebar pages. need: a permission ("owner" = owner only; none = everyone). */
@@ -32,6 +33,7 @@ const NAV: (NavItem & { need?: Perm | "owner" | Perm[] })[] = [
   { href: "/dashboard/design", label: "Design & website", icon: Palette, need: "owner" },
   { href: "/dashboard/qr", label: "QR codes", icon: QrCode, need: "menu" },
   { href: "/dashboard/settings", label: "Settings", icon: Settings, need: "owner" },
+  { href: "/dashboard/help", label: "Help", icon: LifeBuoy },
 ];
 
 function allowed(m: Membership, need: (typeof NAV)[number]["need"]) {
@@ -89,6 +91,9 @@ function Onboarding({ onDone, email }: { onDone: () => void; email?: string }) {
   );
 }
 
+/** Cache key for this person's stores (used to open the dashboard without internet). */
+const p0 = () => "me";
+
 export function DashboardGate({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -102,7 +107,7 @@ export function DashboardGate({ children }: { children: ReactNode }) {
     if (p.status === "blocked") return router.replace("/login");
     setMe(p);
     if (p.role === "super_admin" && !getImpersonation()) return router.replace("/admin");
-    const [m, all] = await Promise.all([getMyAccess(), myMemberships()]);
+    const [m, all] = await Promise.all([cached(p0(), "access", getMyAccess), cached(p0(), "outlets", myMemberships)]);
     setOutlets(all);
     setCur(m);
     // Stores that turned off "Keep records": clear yesterday's finished orders and bills.
@@ -116,7 +121,7 @@ export function DashboardGate({ children }: { children: ReactNode }) {
   }, [load]);
 
   const refreshStore = useCallback(async () => {
-    const [m, all] = await Promise.all([getMyAccess(), myMemberships()]);
+    const [m, all] = await Promise.all([cached(p0(), "access", getMyAccess), cached(p0(), "outlets", myMemberships)]);
     setOutlets(all);
     setCur(m);
   }, []);

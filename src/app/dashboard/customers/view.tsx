@@ -175,6 +175,12 @@ function CustomerList({ storeId, rows, onChange }: { storeId: string; rows: Cust
               <Field label="Birthday"><Input type="date" value={edit.birthday ?? ""} onChange={(e) => setEdit({ ...edit, birthday: e.target.value || null })} /></Field>
             </div>
             <Field label="GSTIN (business customer)"><Input className="uppercase" value={edit.gstin ?? ""} onChange={(e) => setEdit({ ...edit, gstin: e.target.value.toUpperCase() })} /></Field>
+            {edit.gstin && (
+              <div className="grid grid-cols-[1fr_100px] gap-2">
+                <Field label="Address (for e-invoice)"><Input value={edit.address ?? ""} onChange={(e) => setEdit({ ...edit, address: e.target.value })} /></Field>
+                <Field label="PIN"><Input inputMode="numeric" maxLength={6} value={edit.pin ?? ""} onChange={(e) => setEdit({ ...edit, pin: e.target.value.replace(/\D/g, "") })} /></Field>
+              </div>
+            )}
             <Field label="Notes"><Input placeholder="Likes less spicy, regular on Sundays…" value={edit.notes ?? ""} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} /></Field>
             {edit.id && <p className="text-xs text-ink/50">{edit.visits} visits · spent {inr(edit.spent ?? 0)} · {edit.points} points{edit.due ? ` · owes ${inr(edit.due)}` : ""}</p>}
             <div className="flex gap-2">

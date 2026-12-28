@@ -6,9 +6,10 @@
  * Kept small and separate so every page can mount it cheaply.
  */
 import { AnimatePresence, motion } from "framer-motion";
-import { Bluetooth, Copy, Download, Loader2, Printer, RefreshCw, Settings2, Smartphone } from "lucide-react";
+import { Bluetooth, Copy, Download, Loader2, Printer, RefreshCw, Settings2, Smartphone, Wifi } from "lucide-react";
+import { useState } from "react";
 import { create } from "zustand";
-import { Button, Modal, toast } from "@/components/ui";
+import { Button, Input, Modal, toast } from "@/components/ui";
 import { cancelPrint, choosePairedPrinter, refreshPaired, useNativePicker, usePrinter } from "@/lib/bt-printer";
 import { APK_URL, native } from "@/lib/native";
 
@@ -202,6 +203,12 @@ export function NativePrinterPicker() {
   const { open, devices } = useNativePicker();
   const printers = devices.filter((d) => d.printer);
   const others = devices.filter((d) => !d.printer);
+  const [ip, setIp] = useState("");
+  const useLan = () => {
+    const v = ip.trim();
+    if (!/^[\w.-]+(:\d{2,5})?$/.test(v)) return toast.error("Type the printer's IP address, e.g. 192.168.1.50");
+    choosePairedPrinter({ name: `Wi-Fi printer ${v}`, address: `lan:${v}`, printer: true });
+  };
   const row = (d: { name: string; address: string }, hot: boolean) => (
     <button
       key={d.address}
@@ -233,6 +240,14 @@ export function NativePrinterPicker() {
             {others.map((d) => row(d, false))}
           </>
         )}
+        <div className="rounded-2xl bg-mist p-3" data-testid="lan-printer">
+          <p className="flex items-center gap-1.5 font-bold"><Wifi className="size-4" /> Wi-Fi / LAN printer</p>
+          <p className="mt-0.5 text-xs text-ink/55">Network receipt printers (port 9100). Print a self-test page on the printer to see its IP address. This phone must be on the same Wi-Fi.</p>
+          <div className="mt-2 flex gap-2">
+            <Input inputMode="decimal" placeholder="192.168.1.50" value={ip} onChange={(e) => setIp(e.target.value)} data-testid="lan-ip" />
+            <Button onClick={useLan}>Use</Button>
+          </div>
+        </div>
         <div className="grid grid-cols-2 gap-2 pt-1">
           <Button variant="secondary" onClick={() => native()?.openBluetoothSettings()} data-testid="pair-printer">
             <Settings2 className="size-4" /> Pair a printer

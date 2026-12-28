@@ -20,6 +20,8 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
@@ -166,6 +168,11 @@ public class PrinterBridge {
         io.execute(() -> {
             try {
                 byte[] data = Base64.decode(base64, Base64.DEFAULT);
+                if (address.startsWith("lan:")) {
+                    writeLan(address.substring(4), data);
+                    done(id, true, "");
+                    return;
+                }
                 try {
                     write(address, data);
                 } catch (IOException first) {
@@ -179,7 +186,9 @@ public class PrinterBridge {
                 done(id, false, "Please allow 'Nearby devices' for ZappShop in phone settings.");
             } catch (Exception e) {
                 close();
-                done(id, false, "Couldn't reach the printer. Check it's switched on and paired, then try again.");
+                done(id, false, address.startsWith("lan:")
+                        ? "Couldn't reach the Wi-Fi printer. Check its IP address and that this phone is on the same Wi-Fi."
+                        : "Couldn't reach the printer. Check it's switched on and paired, then try again.");
             }
         });
     }
@@ -187,6 +196,29 @@ public class PrinterBridge {
     @JavascriptInterface
     public void disconnect() {
         io.execute(this::close);
+    }
+
+    /** Network (Wi-Fi / LAN) receipt printer: raw ESC/POS on port 9100. "host" or "host:port". */
+    void writeLan(String target, byte[] data) throws IOException {
+        String host = target;
+        int port = 9100;
+        int c = target.lastIndexOf(':');
+        if (c > 0) {
+            host = target.substring(0, c);
+            try {
+                port = Integer.parseInt(target.substring(c + 1));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        try (Socket s = new Socket()) {
+            s.connect(new InetSocketAddress(host, port), 4000);
+            s.setSoTimeout(8000);
+            OutputStream os = s.getOutputStream();
+            for (int i = 0; i < data.length; i += 4096) {
+                os.write(data, i, Math.min(4096, data.length - i));
+            }
+            os.flush();
+        }
     }
 
     void write(String address, byte[] data) throws IOException {

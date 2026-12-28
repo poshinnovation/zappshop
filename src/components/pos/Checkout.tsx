@@ -10,7 +10,7 @@ import type { BillDraft } from "@/lib/api";
 import { connectPrinter } from "@/lib/bt-printer";
 import { couponDiscount, isGstin, modeOf, settingsOf, storeBill } from "@/lib/gst";
 import { saveBillsOrQueue } from "@/lib/offline";
-import { findCoupon, findCustomer } from "@/lib/pos";
+import { findCoupon, findCustomer, sendWhatsappBill } from "@/lib/pos";
 import type { Coupon, Customer, Invoice, Line, OrderType, Payment, PayMethod, Store } from "@/lib/types";
 import { cn, inr } from "@/lib/utils";
 
@@ -38,6 +38,15 @@ export type CheckoutContext = {
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Shop turned on "send every bill on WhatsApp": send saved bills that have a mobile number. */
+export function autoWhatsapp(store: Store, bills: Invoice[]) {
+  if (!settingsOf(store).waAuto) return;
+  for (const b of bills) {
+    if (b.pending || !b.id || b.customer_phone.replace(/\D/g, "").length < 10) continue;
+    sendWhatsappBill(b.id).then(() => toast.success(`Bill #${b.number} sent on WhatsApp`)).catch((e) => toast.error(`WhatsApp: ${errMsg(e)}`));
+  }
+}
 
 /** A bill draft from lines with the store's normal charges and one payment mode (quick "Paid cash"). */
 export function quickDraft(store: Store, lines: Line[], ctx: CheckoutContext, mode: PayMethod): BillDraft {
@@ -180,6 +189,7 @@ export function CheckoutPanel({ store, lines, ctx, onSaved, pickType, onTotal }:
       }
       setDisc(""); setReason(""); setCoupon(null); setCouponText(""); setRedeem(false); setSplit(null); setTendered(""); setNote(""); setNoService(false);
       setCustomer({ name: "", phone: "", gstin: "" }); setShowCustomer(false); setMode(ctx.source ? "online" : "cash");
+      if (!offline) autoWhatsapp(store, invoices);
       onSaved(invoices, { offline, printed: !!print });
     } catch (e) {
       toast.error(errMsg(e));

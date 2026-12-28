@@ -4,6 +4,7 @@ import { Maximize2, PartyPopper } from "lucide-react";
 import { useEffect, useState } from "react";
 import { QrImage } from "@/components/QR";
 import { useStore } from "@/components/portal/StoreContext";
+import { openDisplayLink } from "@/lib/display";
 import type { Line } from "@/lib/types";
 import { inr, upiLink } from "@/lib/utils";
 
@@ -12,8 +13,8 @@ type Msg =
   | { type: "paid"; store: string; total: number };
 
 /**
- * Customer-facing screen: open it on a second monitor / tablet in the same
- * browser as Quick Bill. It shows the items, the total and a UPI QR with the
+ * Customer-facing screen: open it on a second monitor, or on a tablet signed in
+ * to the same shop (any device). It shows the items, the total and a UPI QR with the
  * amount filled in, then "Thank you" when the bill is saved.
  */
 export default function DisplayPage() {
@@ -21,15 +22,14 @@ export default function DisplayPage() {
   const [msg, setMsg] = useState<Msg | null>(null);
 
   useEffect(() => {
-    if (typeof BroadcastChannel === "undefined") return;
-    const ch = new BroadcastChannel(`zappshop-display-${store.id}`);
     let t: ReturnType<typeof setTimeout> | undefined;
-    ch.onmessage = (e: MessageEvent<Msg>) => {
+    const link = openDisplayLink(store.id, (raw) => {
+      const m = raw as Msg;
       clearTimeout(t);
-      setMsg(e.data);
-      if (e.data?.type === "paid") t = setTimeout(() => setMsg(null), 8000);
-    };
-    return () => { clearTimeout(t); ch.close(); };
+      setMsg(m);
+      if (m?.type === "paid") t = setTimeout(() => setMsg(null), 8000);
+    });
+    return () => { clearTimeout(t); link.close(); };
   }, [store.id]);
 
   const upi = store.upi_id;

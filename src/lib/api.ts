@@ -51,9 +51,32 @@ export async function getSession(): Promise<Profile | null> {
     if (!id) return null;
     return load().profiles.find((p) => p.id === id) ?? null;
   }
-  const { data } = await supabase().auth.getUser();
-  if (!data.user) return null;
-  const { data: profile } = await supabase().from("profiles").select("*").eq("id", data.user.id).maybeSingle();
+  const PROFILE_CACHE = "zappshop-profile-cache";
+  const offline = (e: unknown) => (typeof navigator !== "undefined" && !navigator.onLine) || /fetch|network|load failed/i.test(String((e as Error)?.message ?? e));
+  const saved = async () => {
+    // No internet: trust the session saved on this device and the last profile we saw.
+    const s = (await supabase().auth.getSession()).data.session;
+    if (!s) return null;
+    try {
+      const p = JSON.parse(localStorage.getItem(PROFILE_CACHE) || "null") as Profile | null;
+      return p && p.id === s.user.id ? p : null;
+    } catch {
+      return null;
+    }
+  };
+  let res;
+  try {
+    res = await supabase().auth.getUser();
+  } catch (e) {
+    if (offline(e)) return saved();
+    throw e;
+  }
+  if (!res.data.user) return res.error && offline(res.error) ? saved() : null;
+  const { data: profile, error } = await supabase().from("profiles").select("*").eq("id", res.data.user.id).maybeSingle();
+  if (error && offline(error)) return saved();
+  if (profile) {
+    try { localStorage.setItem(PROFILE_CACHE, JSON.stringify(profile)); } catch { /* storage full */ }
+  }
   return (profile as Profile) ?? null;
 }
 
@@ -229,6 +252,8 @@ export async function myMemberships(): Promise<Membership[]> {
     supabase().from("stores").select("*").eq("owner_id", me.id).order("created_at"),
     supabase().rpc("my_memberships"),
   ]);
+  // No internet: throw, so the dashboard uses the copy saved on this device instead of "no store".
+  if (own.error) throw new Error(own.error.message || "Failed to fetch");
   const out = ((own.data ?? []) as Store[]).map(owner);
   if (!mem.error) {
     for (const m of (mem.data ?? []) as { store: Store; role: Access["role"]; perms: Access["perms"]; name: string }[]) {

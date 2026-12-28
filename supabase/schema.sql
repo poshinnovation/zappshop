@@ -1,7 +1,7 @@
 -- =====================================================================
 -- ZappShop database schema for Supabase
 -- Run this whole file once in: Supabase Dashboard → SQL Editor → New query
--- Covers migrations up to 012. Then run 013, 014 and 015 (POS suite) in order.
+-- Covers migrations up to 012. Then run 013, 014, 015 and 016 (POS suite) in order.
 -- =====================================================================
 
 create extension if not exists "pgcrypto";

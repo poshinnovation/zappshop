@@ -19,7 +19,10 @@ import type {
   Profile,
   Store,
   StoreDesign,
+  Task,
+  TaskLog,
 } from "./types";
+import type { ShopKeys } from "./pos";
 
 export type DemoDB = {
   profiles: Profile[];
@@ -43,7 +46,9 @@ export type DemoDB = {
   service_requests?: ServiceRequest[];
   audit_log?: AuditEntry[];
   attendance?: Attendance[];
-  secrets?: Record<string, { api_key_hint: string; webhook_url: string; webhook_secret: string }>;
+  tasks?: Task[];
+  task_logs?: TaskLog[];
+  secrets?: Record<string, { api_key_hint: string; webhook_url: string; webhook_secret: string } & Partial<ShopKeys>>;
 };
 
 export function defaultDesign(name: string, overrides: Partial<StoreDesign> = {}): StoreDesign {

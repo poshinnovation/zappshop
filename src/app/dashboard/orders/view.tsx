@@ -1,9 +1,9 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRightLeft, Bell, BellRing, Bike, ChefHat, CheckCheck, Clock, Flame, GlassWater, Percent, Scissors, ShoppingBag, Wallet, X } from "lucide-react";
+import { ArrowRightLeft, Bell, Link2, BellRing, Bike, ChefHat, CheckCheck, Clock, Flame, GlassWater, Percent, Scissors, ShoppingBag, Wallet, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { CheckoutPanel, PAY_MODES, quickDraft, type CheckoutContext } from "@/components/pos/Checkout";
+import { autoWhatsapp, CheckoutPanel, PAY_MODES, quickDraft, type CheckoutContext } from "@/components/pos/Checkout";
 import { useCan, useStore } from "@/components/portal/StoreContext";
 import { Receipt } from "@/components/Receipt";
 import { TableBills, mergedLines, openBills, type Group } from "@/components/TableBills";
@@ -12,7 +12,8 @@ import { listOrders, listTables, setOrderStatus } from "@/lib/api";
 import { TYPE_LABEL } from "@/lib/bill-format";
 import { useAsync, useLive } from "@/lib/hooks";
 import { saveBillsOrQueue } from "@/lib/offline";
-import { listRequests, moveOrders, requestDone } from "@/lib/pos";
+import { listRequests, moveOrders, paymentLink, requestDone } from "@/lib/pos";
+import { QrImage } from "@/components/QR";
 import type { Invoice, Line, Order, OrderStatus, PaymentMode, PayMethod, ServiceRequest, Store } from "@/lib/types";
 import { cn, inr, spotFor, timeAgo } from "@/lib/utils";
 
@@ -54,6 +55,7 @@ export default function OrdersPage() {
   const [checkout, setCheckout] = useState<Group | null>(null);
   const [splitting, setSplitting] = useState<Group | null>(null);
   const [moving, setMoving] = useState<Group | null>(null);
+  const [linkFor, setLinkFor] = useState<Group | null>(null);
   // The bell + toast for new orders lives in the top bar (OrderAlerts), so it rings on every page.
 
   async function move(o: Order, status: OrderStatus) {
@@ -80,6 +82,7 @@ export default function OrdersPage() {
       const draft = quickDraft(store, mergedLines(group), ctxOf(group), mode as PayMethod);
       const { invoices, offline } = await saveBillsOrQueue(store.id, [draft], ids);
       paidLocally(ids, mode);
+      if (!offline) autoWhatsapp(store, invoices);
       const r = invoices[0];
       toast.success(offline ? "No internet: bill saved on this device. It uploads by itself." : `Paid by ${mode === "upi" ? "UPI" : "cash"} · Bill #${r.number} · ${inr(r.total)}`);
       setReceipt(r);
@@ -207,6 +210,7 @@ export default function OrdersPage() {
                   <SmallBtn icon={Percent} onClick={() => { close(); setCheckout(g); }} testid="bill-pay">Bill & pay</SmallBtn>
                   <SmallBtn icon={Scissors} onClick={() => { close(); setSplitting(g); }} testid="split-bill">Split bill</SmallBtn>
                   <SmallBtn icon={ArrowRightLeft} onClick={() => { close(); setMoving(g); }} testid="move-table">Move / merge</SmallBtn>
+                  {store.settings?.onlinePay && <SmallBtn icon={Link2} onClick={() => { close(); setLinkFor(g); }} testid="pay-link">Payment QR</SmallBtn>}
                 </>
               )}
             />
@@ -225,6 +229,9 @@ export default function OrdersPage() {
       </Modal>
       <Modal open={!!moving} onClose={() => setMoving(null)} title={moving ? `Move ${moving.label}` : ""}>
         {moving && <MoveTable storeId={store.id} group={moving} noun={noun} others={bills.filter((b) => b.key !== moving.key)} onDone={() => { setMoving(null); reload(); }} />}
+      </Modal>
+      <Modal open={!!linkFor} onClose={() => setLinkFor(null)} title={linkFor ? `${linkFor.label} · pay online` : ""}>
+        {linkFor && <PayLink storeId={store.id} group={linkFor} paid={!openBills(orders, noun).some((b) => b.key === linkFor.key)} />}
       </Modal>
       <Modal open={!!receipt} onClose={() => setReceipt(null)} title={receipt ? `Bill #${receipt.number || "(offline)"} · paid ✓` : ""}>
         {receipt && <Receipt store={store} invoice={receipt} />}
@@ -320,6 +327,7 @@ function SplitBill({ store, group, onSaved }: { store: Store; group: Group; onSa
     setBusy(true);
     try {
       const { invoices, offline } = await saveBillsOrQueue(store.id, list, group.orders.map((o) => o.id));
+      if (!offline) autoWhatsapp(store, invoices);
       onSaved(invoices, offline);
     } catch (e) {
       toast.error(errMsg(e));
@@ -421,6 +429,26 @@ function MoveTable({ storeId, group, noun, others, onDone }: { storeId: string; 
       <div className="flex gap-2">
         <Input placeholder={`${noun} name or number`} value={to} onChange={(e) => setTo(e.target.value)} data-testid="move-to" />
         <Button onClick={() => go(to)} loading={busy}>Move</Button>
+      </div>
+    </div>
+  );
+}
+
+/** Razorpay payment QR for a table: when the customer pays, the bill is made and the table clears by itself. */
+function PayLink({ storeId, group, paid }: { storeId: string; group: Group; paid: boolean }) {
+  const link = useAsync(() => paymentLink(storeId, group.orders.map((o) => o.id)), [storeId, group.key]);
+  const phone = group.orders.find((o) => o.customer_phone)?.customer_phone?.replace(/\D/g, "").slice(-10) ?? "";
+  if (paid) return <p className="py-10 text-center font-display text-2xl font-bold text-emerald-600" data-testid="pay-link-paid">Paid ✓ The bill was made by itself.</p>;
+  if (link.error) return <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{link.error}</p>;
+  if (!link.data) return <p className="py-10 text-center text-sm text-ink/50">Making the payment link…</p>;
+  return (
+    <div className="space-y-3 text-center" data-testid="pay-link-box">
+      <QrImage text={link.data.url} className="mx-auto aspect-square w-full max-w-[260px]" />
+      <p className="font-display text-3xl font-bold">{inr(link.data.amount)}</p>
+      <p className="text-sm text-ink/55">Scan to pay by UPI or card. This screen turns green when the money arrives.</p>
+      <div className="flex justify-center gap-2">
+        <Button size="sm" variant="secondary" onClick={() => { navigator.clipboard.writeText(link.data!.url); toast.success("Link copied"); }}>Copy link</Button>
+        {phone.length === 10 && <a className="inline-flex items-center rounded-xl bg-emerald-50 px-3 text-sm font-semibold text-emerald-700" target="_blank" rel="noreferrer" href={`https://wa.me/91${phone}?text=${encodeURIComponent(`Your bill: ${inr(link.data.amount)}. Pay here: ${link.data.url}`)}`}>Send on WhatsApp</a>}
       </div>
     </div>
   );

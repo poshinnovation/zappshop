@@ -1,13 +1,13 @@
 "use client";
 
-import { Copy, KeyRound, Plus, Store as StoreIcon, Trash2, Webhook } from "lucide-react";
+import { Copy, CreditCard, KeyRound, MessageCircle, Plus, Store as StoreIcon, Trash2, Webhook } from "lucide-react";
 import { useState } from "react";
 import { useStore } from "@/components/portal/StoreContext";
 import { Button, Card, errMsg, Field, Input, Select, Textarea, toast, Toggle } from "@/components/ui";
 import { createStore, setCurrentStore, updateStore } from "@/lib/api";
 import { GST_RATES, isGstin } from "@/lib/gst";
 import { useAsync } from "@/lib/hooks";
-import { copyMenu, getSecrets, newApiKey, revokeApiKey, saveWebhook } from "@/lib/pos";
+import { copyMenu, getSecrets, getShopKeys, newApiKey, revokeApiKey, saveShopKeys, saveWebhook, type ShopKeys } from "@/lib/pos";
 import type { BusinessType, OrderSource, StoreSettings } from "@/lib/types";
 import { BUSINESS_TYPES, cn } from "@/lib/utils";
 
@@ -20,7 +20,7 @@ export function GstCard() {
   const [f, setF] = useState({
     gstin: st.gstin ?? "", legalName: st.legalName ?? "", fssai: st.fssai ?? "", tax: String(store.tax_rate), inclusive: !!st.taxInclusive, interState: !!st.interState,
     service: String(st.serviceCharge ?? ""), packaging: String(st.packagingCharge ?? ""), delivery: String(st.deliveryCharge ?? ""), minDelivery: String(st.minDelivery ?? ""),
-    roundOff: !!st.roundOff, footer: st.billFooter ?? "", hideBranding: !!st.hideBranding,
+    roundOff: !!st.roundOff, footer: st.billFooter ?? "", hideBranding: !!st.hideBranding, city: st.city ?? "", pin: st.pin ?? "",
   });
   const [saving, setSaving] = useState(false);
   const registered = f.gstin.trim() !== "";
@@ -33,7 +33,7 @@ export function GstCard() {
       const settings: StoreSettings = {
         ...st, gstin: f.gstin.trim().toUpperCase(), legalName: f.legalName.trim(), fssai: f.fssai.trim(), taxInclusive: f.inclusive, interState: f.interState,
         serviceCharge: nOr(f.service), packagingCharge: nOr(f.packaging), deliveryCharge: nOr(f.delivery), minDelivery: nOr(f.minDelivery),
-        roundOff: f.roundOff, billFooter: f.footer.trim(), hideBranding: f.hideBranding,
+        roundOff: f.roundOff, billFooter: f.footer.trim(), hideBranding: f.hideBranding, city: f.city.trim(), pin: f.pin.replace(/\D/g, "").slice(0, 6),
       };
       // GST shops must keep every bill: switch "Don't keep daily data" off.
       const design = registered && store.design.keepRecords === false ? { ...store.design, keepRecords: true } : store.design;
@@ -70,6 +70,8 @@ export function GstCard() {
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Legal / business name" hint="As on your GST certificate"><Input value={f.legalName} onChange={(e) => setF({ ...f, legalName: e.target.value })} /></Field>
             <Field label="FSSAI licence no." hint="Food businesses (optional)"><Input value={f.fssai} onChange={(e) => setF({ ...f, fssai: e.target.value })} /></Field>
+            <Field label="City" hint="For GST e-invoices"><Input value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} /></Field>
+            <Field label="PIN code" hint="For GST e-invoices"><Input inputMode="numeric" maxLength={6} value={f.pin} onChange={(e) => setF({ ...f, pin: e.target.value })} /></Field>
           </div>
         )}
         <div className="space-y-2 rounded-2xl bg-mist/60 p-3">
@@ -291,6 +293,9 @@ export function IntegrationsCard() {
           <pre className="mt-2 overflow-x-auto whitespace-pre-wrap">{`GET ${base}/api/v1/orders?from=2026-01-01
 GET ${base}/api/v1/invoices?from=…&to=…
 GET ${base}/api/v1/menu   |  /store  |  /customers
+POST ${base}/api/v1/orders  {"source":"Swiggy","external_id":"SW123","type":"delivery",
+   "customer_name":"…","customer_phone":"…","address":"…",
+   "lines":[{"code":"PZ1","qty":1,"price":299}]}   (new order → kitchen; same external_id twice = one order)
 POST ${base}/api/v1/orders/<id>/status  {"status":"ready"}
 POST ${base}/api/v1/items/<id>  {"available":false,"price":120}
 Header: Authorization: Bearer <your key>`}</pre>
@@ -302,6 +307,67 @@ Header: Authorization: Bearer <your key>`}</pre>
         <Input placeholder="https://your-server.com/zappshop" value={hook} onChange={(e) => setUrl(e.target.value)} data-testid="webhook-url" />
         {(secret || sec.data?.webhook_secret) && <p className="break-all text-[11px] text-ink/50">Signing secret: <code>{secret || sec.data?.webhook_secret}</code> · header X-ZappShop-Signature = HMAC-SHA256 of “event|id|timestamp”.</p>}
         <Button size="sm" variant="secondary" loading={busy} onClick={() => run(async () => { setSecret(await saveWebhook(store.id, hook)); toast.success(hook ? "Webhook saved" : "Webhook removed"); })} data-testid="webhook-save">Save webhook</Button>
+      </div>
+    </Card>
+  );
+}
+
+/** The shop's own Razorpay (online payments, auto-confirmed) and WhatsApp Business (bills sent by themselves). */
+export function ConnectCard() {
+  const { store, refreshStore } = useStore();
+  const st = store.settings ?? {};
+  const keys = useAsync(() => getShopKeys(store.id), [store.id]);
+  const [f, setF] = useState<Partial<ShopKeys> | null>(null);
+  const [busy, setBusy] = useState("");
+  const k = { ...(keys.data ?? {}), ...(f ?? {}) } as ShopKeys;
+  const set = (x: Partial<ShopKeys>) => setF({ ...(f ?? {}), ...x });
+  const hook = typeof window === "undefined" ? "" : `${location.origin}/api/pay/webhook`;
+
+  async function save(kind: "pay" | "wa") {
+    setBusy(kind);
+    try {
+      const part: Partial<ShopKeys> = kind === "pay" ? { rzp_key_id: k.rzp_key_id, rzp_key_secret: k.rzp_key_secret, rzp_webhook_secret: k.rzp_webhook_secret } : { wa_phone_id: k.wa_phone_id, wa_token: k.wa_token, wa_template: k.wa_template, wa_lang: k.wa_lang || "en" };
+      await saveShopKeys(store.id, part);
+      const on = kind === "pay" ? !!(k.rzp_key_id && k.rzp_key_secret && k.rzp_webhook_secret) : !!(k.wa_phone_id && k.wa_token && k.wa_template);
+      await updateStore(store.id, { settings: { ...st, ...(kind === "pay" ? { onlinePay: on && st.onlinePay !== false } : { waAuto: on && st.waAuto !== false }) } });
+      await refreshStore();
+      toast.success("Saved");
+      keys.reload();
+      setF(null);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  return (
+    <Card className="space-y-5 p-5" data-testid="connect-card">
+      <div className="space-y-3">
+        <p className="flex items-center gap-2 font-display text-lg font-bold"><CreditCard className="size-5 text-zpurple" /> Online payments (your Razorpay)</p>
+        <p className="text-xs text-ink/55">Customers pay by UPI / card from their phone, or you show a payment QR. When the money arrives the bill is made and the table is cleared by itself. Money goes straight to your Razorpay account.</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Field label="Key ID"><Input placeholder="rzp_live_…" value={k.rzp_key_id ?? ""} onChange={(e) => set({ rzp_key_id: e.target.value })} data-testid="rzp-id" /></Field>
+          <Field label="Key secret"><Input type="password" value={k.rzp_key_secret ?? ""} onChange={(e) => set({ rzp_key_secret: e.target.value })} /></Field>
+        </div>
+        <Field label="Webhook secret" hint="Razorpay → Settings → Webhooks → Add: URL below, event payment_link.paid, any secret (type the same one here)">
+          <Input type="password" value={k.rzp_webhook_secret ?? ""} onChange={(e) => set({ rzp_webhook_secret: e.target.value })} />
+        </Field>
+        <div className="flex gap-2"><Input readOnly value={hook} className="text-xs" /><Button size="sm" variant="secondary" onClick={() => { navigator.clipboard.writeText(hook); toast.success("Copied"); }}><Copy className="size-4" /></Button></div>
+        {k.rzp_key_id && <Toggle checked={st.onlinePay !== false && !!st.onlinePay} onChange={async (v) => { await updateStore(store.id, { settings: { ...st, onlinePay: v } }); refreshStore(); }} label="Show “Pay online” to customers on the QR menu" />}
+        <Button size="sm" onClick={() => save("pay")} loading={busy === "pay"} data-testid="rzp-save">Save Razorpay</Button>
+      </div>
+      <div className="space-y-3 border-t border-ink/5 pt-5">
+        <p className="flex items-center gap-2 font-display text-lg font-bold"><MessageCircle className="size-5 text-emerald-600" /> WhatsApp bills (your WhatsApp Business)</p>
+        <p className="text-xs text-ink/55">Bills go out by themselves from your own number (Meta WhatsApp Cloud API). In Meta Business → WhatsApp → Message templates, create a <b>Utility</b> template with 4 variables: {"{{1}}"} customer name, {"{{2}}"} shop name, {"{{3}}"} bill number, {"{{4}}"} amount. Meta charges per message.</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Field label="Phone number ID"><Input value={k.wa_phone_id ?? ""} onChange={(e) => set({ wa_phone_id: e.target.value })} /></Field>
+          <Field label="Permanent access token"><Input type="password" value={k.wa_token ?? ""} onChange={(e) => set({ wa_token: e.target.value })} /></Field>
+          <Field label="Template name"><Input placeholder="bill_receipt" value={k.wa_template ?? ""} onChange={(e) => set({ wa_template: e.target.value })} /></Field>
+          <Field label="Template language code"><Input placeholder="en" value={k.wa_lang ?? "en"} onChange={(e) => set({ wa_lang: e.target.value })} /></Field>
+        </div>
+        {k.wa_template && <Toggle checked={!!st.waAuto} onChange={async (v) => { await updateStore(store.id, { settings: { ...st, waAuto: v } }); refreshStore(); }} label="Send every bill with a mobile number automatically" />}
+        <Button size="sm" onClick={() => save("wa")} loading={busy === "wa"}>Save WhatsApp</Button>
       </div>
     </Card>
   );

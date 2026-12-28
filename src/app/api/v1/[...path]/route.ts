@@ -8,6 +8,9 @@ import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/lib/config";
  *
  *   GET  /api/v1/store | /menu | /customers
  *   GET  /api/v1/orders?from=&to=     GET /api/v1/invoices?from=&to=
+ *   POST /api/v1/orders               new order from Swiggy / Zomato middleware or your own app:
+ *        {"source":"Swiggy","external_id":"SW123","type":"delivery","customer_name":"","customer_phone":"",
+ *         "address":"","note":"","lines":[{"item_id":"<uuid>" | "code":"PZ1" | "name":"Pizza","qty":1,"price":299}]}
  *   POST /api/v1/orders/<id>/status   {"status":"ready"}
  *   POST /api/v1/items/<id>           {"available":false,"price":120}
  */
@@ -54,6 +57,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ path: string[]
     body = (await req.json()) as Record<string, unknown>;
   } catch {
     return json({ error: "Send a JSON body" }, 400);
+  }
+  if (path[0] === "orders" && path.length === 1) {
+    if (!Array.isArray(body.lines)) return json({ error: "lines must be an array" }, 400);
+    return call(req, "create_order", body);
   }
   if (path[0] === "orders" && UUID.test(path[1] ?? "") && path[2] === "status" && path.length === 3) {
     return call(req, "set_order_status", { id: path[1], status: String(body.status ?? "") });

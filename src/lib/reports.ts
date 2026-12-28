@@ -255,3 +255,83 @@ export function tallyXml(bills: Invoice[], company: string) {
   });
   return `<?xml version="1.0" encoding="UTF-8"?>\n<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>${esc(company)}</SVCURRENTCOMPANY></STATICVARIABLES></REQUESTDESC><REQUESTDATA>${vouchers.join("")}</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
 }
+
+/* ------------------------------------------------------------------ */
+/* GST e-invoice JSON (NIC schema 1.1) for B2B bills                   */
+/* ------------------------------------------------------------------ */
+
+const UQC: Record<string, string> = { pcs: "NOS", kg: "KGS", g: "GMS", l: "LTR", ml: "MLT", dozen: "DOZ", box: "BOX", pack: "PAC", plate: "NOS", m: "MTR" };
+const pinOf = (s?: string) => Number((s ?? "").match(/\b\d{6}\b/)?.[0] ?? 0);
+const dmy = (iso: string) => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`; };
+
+type BuyerInfo = { gstin: string; name: string; address?: string; pin?: string };
+
+/**
+ * E-invoice JSON for the government portal (IRP): one document per B2B bill,
+ * in the format of the GST e-invoice bulk upload. Bills missing details are listed in `missing`.
+ */
+export function eInvoices(bills: Invoice[], store: Store, buyers: BuyerInfo[]) {
+  const s = store.settings ?? {};
+  const seller = { gstin: (s.gstin ?? "").toUpperCase(), name: s.legalName || store.name, addr: store.address || "", city: s.city || "", pin: Number(s.pin) || pinOf(store.address) };
+  const missing: string[] = [];
+  if (!seller.gstin) missing.push("Your GSTIN (Settings → GST & billing)");
+  if (!seller.addr || seller.addr.length < 3) missing.push("Your shop address (Settings)");
+  if (!seller.pin) missing.push("Your PIN code (Settings → GST & billing)");
+  if (!seller.city) missing.push("Your city (Settings → GST & billing)");
+  const docs = sales(bills).filter((b) => b.customer_gstin).map((b) => {
+    const buyer = buyers.find((x) => x.gstin.toUpperCase() === (b.customer_gstin ?? "").toUpperCase());
+    const bpin = Number(buyer?.pin) || pinOf(buyer?.address);
+    if (!buyer?.address || !bpin) missing.push(`Bill #${b.number}: address and PIN of ${b.customer_gstin} (Customers → edit)`);
+    const inter = Number(b.igst ?? 0) > 0;
+    const gross = b.lines.map((l) => l.price * l.qty);
+    const items: Record<string, unknown>[] = [];
+    slabsOf(b).forEach((slab) => {
+      const idx = b.lines.map((l, i) => ({ l, i })).filter(({ l }) => (b.tax_breakup?.length ? lineRate(l, store.tax_rate) === slab.rate : true));
+      const sum = idx.reduce((a, { i }) => a + gross[i], 0) || 1;
+      idx.forEach(({ l, i }) => {
+        const share = gross[i] / sum;
+        const ass = r2(slab.taxable * share);
+        const tax = r2(slab.tax * share);
+        const service = !l.hsn || l.hsn.startsWith("99");
+        items.push({
+          SlNo: String(items.length + 1),
+          PrdDesc: l.name.slice(0, 300),
+          IsServc: service ? "Y" : "N",
+          HsnCd: l.hsn || "996331",
+          Qty: r2(l.qty),
+          Unit: service ? "OTH" : UQC[(l.unit || "pcs").toLowerCase()] ?? "OTH",
+          UnitPrice: r2(ass / (l.qty || 1)),
+          TotAmt: ass,
+          Discount: 0,
+          AssAmt: ass,
+          GstRt: slab.rate,
+          IgstAmt: inter ? tax : 0,
+          CgstAmt: inter ? 0 : r2(tax / 2),
+          SgstAmt: inter ? 0 : r2(tax - r2(tax / 2)),
+          TotItemVal: r2(ass + tax),
+        });
+      });
+    });
+    const st = seller.gstin.slice(0, 2);
+    const bst = (b.customer_gstin ?? "").slice(0, 2);
+    return {
+      Version: "1.1",
+      TranDtls: { TaxSch: "GST", SupTyp: "B2B", RegRev: "N", IgstOnIntra: "N" },
+      DocDtls: { Typ: "INV", No: String(b.number).slice(0, 16), Dt: dmy(b.created_at) },
+      SellerDtls: { Gstin: seller.gstin, LglNm: seller.name.slice(0, 100), Addr1: seller.addr.slice(0, 100), Loc: seller.city.slice(0, 50), Pin: seller.pin, Stcd: st },
+      BuyerDtls: { Gstin: (b.customer_gstin ?? "").toUpperCase(), LglNm: (buyer?.name || b.customer_name || "Buyer").slice(0, 100), Pos: bst, Addr1: (buyer?.address || "").slice(0, 100), Loc: (buyer?.address || "").split(",").pop()?.trim().slice(0, 50) || "", Pin: bpin, Stcd: bst },
+      ItemList: items,
+      ValDtls: {
+        AssVal: r2(items.reduce((a, x) => a + Number(x.AssAmt), 0)),
+        CgstVal: r2(items.reduce((a, x) => a + Number(x.CgstAmt), 0)),
+        SgstVal: r2(items.reduce((a, x) => a + Number(x.SgstAmt), 0)),
+        IgstVal: r2(items.reduce((a, x) => a + Number(x.IgstAmt), 0)),
+        Discount: 0,
+        OthChrg: 0,
+        RndOffAmt: r2(Number(b.round_off ?? 0)),
+        TotInvVal: r2(Number(b.total)),
+      },
+    };
+  });
+  return { docs, missing: [...new Set(missing)] };
+}

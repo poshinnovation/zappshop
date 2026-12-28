@@ -26,6 +26,7 @@ const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6
 export default function ReservationsPage() {
   const { store } = useStore();
   const noun = spotFor(store.business_type).Noun;
+  const salon = store.business_type === "salon";
   const [days, setDays] = useState(7);
   const from = startOfDay();
   const to = new Date(from.getTime() + days * 86_400_000);
@@ -46,6 +47,12 @@ export default function ReservationsPage() {
   }
 
   const rows = res.data ?? [];
+  /** Same stylist, overlapping time (default 30 min). */
+  const clash = (r: Reservation) => {
+    if (!r.staff_name || r.status === "cancelled") return null;
+    const a0 = new Date(r.at).getTime(), a1 = a0 + (r.duration || 30) * 60000;
+    return rows.find((x) => x.id !== r.id && x.status !== "cancelled" && (x.staff_name ?? "").toLowerCase() === r.staff_name!.toLowerCase() && new Date(x.at).getTime() < a1 && new Date(x.at).getTime() + (x.duration || 30) * 60000 > a0) ?? null;
+  };
   const byDay = rows.reduce<Record<string, Reservation[]>>((m, r) => {
     const k = new Date(r.at).toDateString();
     (m[k] ??= []).push(r);
@@ -55,8 +62,8 @@ export default function ReservationsPage() {
   return (
     <div>
       <PageHeader
-        title="Bookings & calls"
-        subtitle="Table bookings from your website or phone, and customers calling a waiter from the QR menu."
+        title={salon ? "Appointments" : "Bookings & calls"}
+        subtitle={salon ? "Appointments from your website or phone, with service, stylist and time. Double bookings are flagged." : "Table bookings from your website or phone, and customers calling a waiter from the QR menu."}
         actions={<Button onClick={() => { const d = new Date(); d.setHours(d.getHours() + 1, 0, 0, 0); setEdit({ party: 2, at: d.toISOString(), status: "confirmed", source: "phone" }); }} data-testid="new-booking"><CalendarPlus className="size-4" /> New booking</Button>}
       />
 
@@ -84,7 +91,9 @@ export default function ReservationsPage() {
                         </div>
                         <button className="min-w-0 flex-1 text-left" onClick={() => setEdit(r)}>
                           <p className="font-semibold">{r.name} <span className="text-ink/45"><Users className="inline size-3.5" /> {r.party}</span> {r.table_label && <span className="text-ink/45">· {noun} {r.table_label}</span>}</p>
+                          {(r.service || r.staff_name) && <p className="text-sm">{r.service}{r.staff_name && <span className="text-ink/55"> with {r.staff_name}</span>}{r.duration ? <span className="text-ink/45"> · {r.duration} min</span> : null}</p>}
                           <p className="text-xs text-ink/50">{r.phone}{r.note && ` · ${r.note}`}{r.source === "website" && " · online"}</p>
+                          {clash(r) && <p className="text-xs font-semibold text-red-600">⚠ {r.staff_name} already has {clash(r)!.name} at this time</p>}
                         </button>
                         <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>
                         <div className="flex gap-1">
@@ -146,11 +155,16 @@ export default function ReservationsPage() {
               <Field label={noun}><Input value={edit.table_label ?? ""} onChange={(e) => setEdit({ ...edit, table_label: e.target.value })} /></Field>
               <Field label="Status"><select className="h-11 w-full rounded-xl border border-ink/10 bg-white px-3" value={edit.status} onChange={(e) => setEdit({ ...edit, status: e.target.value as Reservation["status"] })}>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></Field>
             </div>
-            <Field label="Note"><Input placeholder="Birthday, window seat…" value={edit.note ?? ""} onChange={(e) => setEdit({ ...edit, note: e.target.value })} /></Field>
+            <div className="grid grid-cols-[1fr_1fr_90px] gap-2">
+              <Field label="Service"><Input placeholder={salon ? "Haircut, facial…" : "(optional)"} value={edit.service ?? ""} onChange={(e) => setEdit({ ...edit, service: e.target.value })} data-testid="bk-service" /></Field>
+              <Field label={salon ? "Stylist" : "Staff"}><Input value={edit.staff_name ?? ""} onChange={(e) => setEdit({ ...edit, staff_name: e.target.value })} data-testid="bk-staff" /></Field>
+              <Field label="Minutes"><Input type="number" min="0" value={edit.duration ?? ""} onChange={(e) => setEdit({ ...edit, duration: Math.max(0, Number(e.target.value) || 0) })} /></Field>
+            </div>
+            <Field label="Note"><Input placeholder={salon ? "Hair length, allergies…" : "Birthday, window seat…"} value={edit.note ?? ""} onChange={(e) => setEdit({ ...edit, note: e.target.value })} /></Field>
             <div className="flex gap-2">
               <Button className="flex-1" data-testid="bk-save" onClick={async () => {
                 if (!edit.name?.trim()) return toast.error("Add the guest's name");
-                try { await saveReservation({ ...edit, name: edit.name.trim(), store_id: store.id }); setEdit(null); res.reload(); } catch (e) { toast.error(errMsg(e)); }
+                try { await saveReservation({ service: "", staff_name: "", duration: 0, ...edit, name: edit.name.trim(), store_id: store.id }); setEdit(null); res.reload(); } catch (e) { toast.error(errMsg(e)); }
               }}>Save</Button>
               {edit.id && <Button variant="danger" onClick={async () => { if (!confirm("Delete this booking?")) return; try { await deleteReservation(edit.id!); setEdit(null); res.reload(); } catch (e) { toast.error(errMsg(e)); } }}>Delete</Button>}
             </div>

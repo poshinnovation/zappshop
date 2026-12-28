@@ -332,6 +332,13 @@ export type StoreSettings = {
   stations?: string[];
   /** Hide the "Powered by ZappShop" line on bills. */
   hideBranding?: boolean;
+  /** Shop address details for GST e-invoices. */
+  city?: string;
+  pin?: string;
+  /** Customers can pay their table bill online (shop's Razorpay, auto-confirmed). */
+  onlinePay?: boolean;
+  /** Send the bill on WhatsApp automatically (shop's WhatsApp Business account). */
+  waAuto?: boolean;
 };
 
 /* ------------------------------------------------------------------ */
@@ -349,6 +356,9 @@ export type StaffMember = {
   role: StaffRole;
   perms: Perm[];
   active: boolean;
+  /** Pay: monthly salary, or ₹ per day / per hour worked. */
+  salary?: number;
+  pay_type?: "month" | "day" | "hour";
   created_at: string;
 };
 
@@ -364,6 +374,8 @@ export type Customer = {
   birthday: string | null;
   gstin: string;
   notes: string;
+  address?: string;
+  pin?: string;
   visits: number;
   spent: number;
   points: number;
@@ -408,6 +420,10 @@ export type Reservation = {
   status: "requested" | "confirmed" | "seated" | "cancelled" | "no_show";
   table_label: string;
   source: string;
+  /** Salons / services: what, with whom, how long (minutes). */
+  service?: string;
+  staff_name?: string;
+  duration?: number;
   created_at: string;
 };
 
@@ -416,6 +432,9 @@ export type Feedback = { id: string; store_id: string; rating: number; comment: 
 export type ServiceRequest = { id: string; store_id: string; table_label: string; kind: "waiter" | "water" | "bill"; done: boolean; created_at: string };
 
 export type AuditEntry = { id: string; store_id: string; actor: string; action: string; detail: Record<string, unknown>; created_at: string };
+
+export type Task = { id: string; store_id: string; title: string; shift: "opening" | "closing" | "any"; active: boolean; sort: number; created_at: string };
+export type TaskLog = { id: string; store_id: string; task_id: string; day: string; done_by: string; created_at: string };
 
 export type Attendance = { id: string; store_id: string; user_id: string; name: string; clock_in: string; clock_out: string | null };
 

@@ -251,6 +251,28 @@ async function reconnectRemembered(my: number): Promise<boolean> {
 /** Android app: make sure Bluetooth is allowed and on, then use the saved printer or ask which one. */
 async function connectNative(pick: boolean, my: number): Promise<boolean> {
   const n = native()!;
+  // A Wi-Fi / LAN printer (saved as "lan:<ip>") doesn't need Bluetooth.
+  const remembered = readSaved();
+  if (!pick && remembered.native?.startsWith("lan:")) {
+    nativeAddr = remembered.native;
+    set({ status: "connected", name: remembered.name ?? "Wi-Fi printer", remembered: true });
+    return true;
+  }
+  if (pick || !remembered.native) {
+    step("Choose your printer…");
+    const d = await withTimeout(pickNative(), 600000, "No printer was chosen.");
+    check(my);
+    if (!d) return false;
+    if (d.address.startsWith("lan:")) {
+      log(`chose network printer ${d.address}`);
+      nativeAddr = d.address;
+      writeSaved({ width: remembered.width, auto: remembered.auto, native: d.address, name: d.name });
+      set({ status: "connected", name: d.name, remembered: true });
+      return true;
+    }
+    // A Bluetooth printer was picked: save it, then check Bluetooth below.
+    writeSaved({ width: remembered.width, auto: remembered.auto, native: d.address, name: d.name });
+  }
   if (n.state() === "noperm") {
     step("Allow Bluetooth for ZappShop…");
     await withTimeout(nativeCall((id) => n.requestBluetooth(id)), 120000, "No answer to the Bluetooth question.");
@@ -264,7 +286,7 @@ async function connectNative(pick: boolean, my: number): Promise<boolean> {
     throw new Error("Turn on Bluetooth, then tap Print again.");
   }
   const saved = readSaved();
-  if (!pick && saved.native) {
+  if (saved.native && !saved.native.startsWith("lan:")) {
     nativeAddr = saved.native;
     set({ status: "connected", name: saved.name ?? "Printer", remembered: true });
     return true;

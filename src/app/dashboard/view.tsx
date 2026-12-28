@@ -6,9 +6,10 @@ import Link from "next/link";
 import { useCan, useStore } from "@/components/portal/StoreContext";
 import { QrImage, storeUrl } from "@/components/QR";
 import { Badge, Card, PageHeader, StatCard, toast } from "@/components/ui";
-import { listInvoices, listItems, listOrders } from "@/lib/api";
+import { listInvoices, listItems, listOrders, listTables } from "@/lib/api";
 import { dueOf } from "@/lib/gst";
-import { listDueBills, listReservations } from "@/lib/pos";
+import { listDueBills, listReservations, listStaff } from "@/lib/pos";
+import { isOwner } from "@/components/portal/StoreContext";
 import { AlertTriangle, CalendarCheck, HandCoins } from "lucide-react";
 import { useAsync, useLive } from "@/lib/hooks";
 import { inr, isToday, timeAgo } from "@/lib/utils";
@@ -16,7 +17,14 @@ import { inr, isToday, timeAgo } from "@/lib/utils";
 const statusTone = { new: "pink", preparing: "amber", ready: "green", served: "gray", cancelled: "red" } as const;
 
 export default function Overview() {
-  const { store, me } = useStore();
+  const ctx = useStore();
+  const { store, me } = ctx;
+  const owner = isOwner(ctx.access);
+  const setup = useAsync(async () => {
+    if (!owner) return null;
+    const [tables, staff] = await Promise.all([listTables(store.id).catch(() => []), listStaff(store.id).catch(() => [])]);
+    return { tables: tables.length, staff: staff.length };
+  }, [store.id, owner]);
   const can = useCan();
   const extra = useAsync(async () => {
     const start = new Date(); start.setHours(0, 0, 0, 0);
@@ -67,6 +75,30 @@ export default function Overview() {
         subtitle={`Here’s what’s happening at ${store.name} today.`}
       />
 
+      {owner && setup.data && data && (() => {
+        const steps = [
+          { done: (data.items.length ?? 0) > 0, label: "Add your menu or products", href: "/dashboard/menu" },
+          { done: setup.data.tables > 0, label: "Add tables and print QR codes", href: "/dashboard/qr" },
+          { done: !!(store.upi_id || store.design.upiQr), label: "Add your UPI for payments", href: "/dashboard/settings" },
+          { done: store.settings?.gstin !== undefined || Number(store.tax_rate) > 0, label: "Set GST and bill charges", href: "/dashboard/settings" },
+          { done: !!store.design.logo, label: "Add your logo and website look", href: "/dashboard/design" },
+          { done: setup.data.staff > 0, label: "Give staff their own login", href: "/dashboard/staff" },
+        ];
+        const left = steps.filter((x) => !x.done);
+        if (!left.length) return null;
+        return (
+          <Card className="mb-4 p-4" data-testid="setup-checklist">
+            <div className="mb-2 flex items-center justify-between">
+              <p className="font-display font-bold">Finish setting up · {steps.length - left.length}/{steps.length}</p>
+              <Link href="/dashboard/help" className="text-xs font-semibold text-zpurple">Help</Link>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-mist"><div className="h-full rounded-full bg-zpurple" style={{ width: `${((steps.length - left.length) / steps.length) * 100}%` }} /></div>
+            <div className="mt-3 grid gap-1.5 sm:grid-cols-2">
+              {left.map((x) => <Link key={x.label} href={x.href} className="flex items-center justify-between rounded-xl bg-mist/60 px-3 py-2 text-sm font-semibold hover:bg-mist">{x.label} <ArrowRight className="size-4 text-ink/40" /></Link>)}
+            </div>
+          </Card>
+        );
+      })()}
       {alerts.length > 0 && (
         <div className="mb-4 flex flex-col gap-2" data-testid="overview-alerts">
           {alerts.map((a) => (

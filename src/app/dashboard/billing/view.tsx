@@ -14,6 +14,7 @@ import { listCategories, listItems } from "@/lib/api";
 import { isLoose, qtyLabel, settingsOf } from "@/lib/gst";
 import { useAsync } from "@/lib/hooks";
 import { cached, useOfflineSync } from "@/lib/offline";
+import { openDisplayLink } from "@/lib/display";
 import type { Invoice, Item, Line } from "@/lib/types";
 import { cn, inr, lineFor, lineKey, priceLabel, variantsOf } from "@/lib/utils";
 import { itemEmoji } from "@/components/store/emoji";
@@ -25,13 +26,12 @@ type Held = { id: string; name: string; lines: Line[]; at: string };
 
 /** Sends the bill being made to the customer display (/dashboard/display) on a second screen. */
 function useDisplay(storeId: string) {
-  const ch = useRef<BroadcastChannel | null>(null);
+  const ch = useRef<ReturnType<typeof openDisplayLink> | null>(null);
   useEffect(() => {
-    if (typeof BroadcastChannel === "undefined") return;
-    ch.current = new BroadcastChannel(`zappshop-display-${storeId}`);
+    ch.current = openDisplayLink(storeId);
     return () => ch.current?.close();
   }, [storeId]);
-  return useCallback((msg: unknown) => ch.current?.postMessage(msg), []);
+  return useCallback((msg: unknown) => ch.current?.send(msg), []);
 }
 
 export default function BillingPage() {

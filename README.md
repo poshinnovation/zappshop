@@ -35,7 +35,7 @@ Without Supabase keys, the app runs in **demo mode**: data is saved in your brow
 ## Connect the real database (Supabase, free plan)
 
 1. Create a free project at https://supabase.com (pick the Mumbai region for India).
-2. In the dashboard, open **SQL Editor → New query**, paste all of `supabase/schema.sql`, and click **Run**. Then run `supabase/013_contact_messages.sql`, `014_promo_codes.sql` and `015_pos_suite.sql` the same way, in that order (schema.sql covers up to 012). An existing database only needs the files it hasn't run yet.
+2. In the dashboard, open **SQL Editor → New query**, paste all of `supabase/schema.sql`, and click **Run**. Then run `supabase/013_contact_messages.sql`, `014_promo_codes.sql`, `015_pos_suite.sql` and `016_pos_more.sql` the same way, in that order (schema.sql covers up to 012). An existing database only needs the files it hasn't run yet.
    - Keep **Authentication → Email → Confirm email** on: staff accounts are matched by their confirmed email.
 3. Open **Project Settings → API** and copy the **Project URL** and the **anon public** key.
 4. Copy `.env.example` to `.env.local` and fill in:
@@ -77,9 +77,10 @@ src/
 supabase/schema.sql    database tables, security policies, functions
 ```
 
-## Next steps
+## Shop integrations (each shop uses its own accounts)
 
-- Swiggy / Zomato live order sync (needs their partner API approval; today orders from those apps are entered with a channel and commission)
-- GST e-invoice (IRN) and e-way bills (need a GST Suvidha Provider account)
-- WhatsApp Business API / SMS for automatic messages (today: one-tap wa.me links)
-- Opening the app with no internet on a device that hasn't loaded it yet (bills made offline on an open page already upload later)
+- **Online payments, auto-confirmed:** Settings → Online payments with the shop's Razorpay keys, plus a Razorpay webhook to `/api/pay/webhook` (event `payment_link.paid`). Needs `ZAPPSHOP_PAYMENT_SECRET` on the server.
+- **WhatsApp bills:** Settings → WhatsApp bills with the shop's Meta WhatsApp Cloud API phone number ID, token and an approved 4-variable template.
+- **Swiggy / Zomato:** `POST /api/v1/orders` with the shop's API key, from a middleware (e.g. UrbanPiper) or the shop's developer. Direct Swiggy / Zomato partner APIs need their approval.
+- **GST e-invoice:** Reports → GST → E-invoice JSON, uploaded on the IRP portal (bulk upload). Direct IRN generation needs a GST Suvidha Provider account.
+- **Wi-Fi / LAN printers:** ZappShop Android app 1.1 (`public/download/zappshop.apk`).

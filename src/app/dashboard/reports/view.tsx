@@ -4,11 +4,12 @@ import { BarChart3, Download, FileCode2, IndianRupee, Percent, Receipt, Trending
 import { useMemo, useState } from "react";
 import { DateRange, downloadCsv, downloadFile, fileDate, todayRange, type Range } from "@/components/portal/DateRange";
 import { useStore } from "@/components/portal/StoreContext";
-import { Button, Card, EmptyState, PageHeader, Spinner, StatCard } from "@/components/ui";
+import { Button, Card, EmptyState, PageHeader, Spinner, StatCard, toast } from "@/components/ui";
 import { listCategories, listInvoices, listItems } from "@/lib/api";
 import { MODE_LABEL, TYPE_LABEL } from "@/lib/bill-format";
 import { gstRegistered, settingsOf } from "@/lib/gst";
 import { useAsync } from "@/lib/hooks";
+import { listCustomers } from "@/lib/pos";
 import * as R from "@/lib/reports";
 import { cn, inr } from "@/lib/utils";
 
@@ -147,6 +148,13 @@ function GstTab({ bills, fd, state }: { bills: Parameters<typeof R.gstByRate>[0]
   const rates = R.gstByRate(bills);
   const hsn = R.hsnSummary(bills, store);
   const reg = gstRegistered(store);
+  const buyers = useAsync(() => listCustomers(store.id).catch(() => []), [store.id]);
+  const b2b = bills.filter((b) => b.customer_gstin && b.status !== "void" && !b.hidden).length;
+  function eInvoice() {
+    const r = R.eInvoices(bills, store, (buyers.data ?? []).filter((c) => c.gstin).map((c) => ({ gstin: c.gstin, name: c.name, address: c.address, pin: c.pin })));
+    if (r.missing.length) toast.error(`Fill in first: ${r.missing.slice(0, 3).join("; ")}${r.missing.length > 3 ? "…" : ""}`);
+    else downloadFile(`einvoice_${fd}.json`, JSON.stringify(r.docs, null, 2), "application/json");
+  }
   return (
     <>
       {!reg && <Card className="bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">Add your GSTIN in Settings → GST & billing to print tax invoices. GSTR-1 files need the state code from your GSTIN.</Card>}
@@ -168,6 +176,10 @@ function GstTab({ bills, fd, state }: { bills: Parameters<typeof R.gstByRate>[0]
           <Button variant="secondary" onClick={() => downloadCsv(`b2cs_${fd}`, R.gstr1B2cs(bills, state || "00"))} data-testid="b2cs"><Download className="size-4" /> B2CS (consumers)</Button>
         </div>
         <p className="mt-2 text-xs text-ink/50">Open them in the GST offline utility or give them to your CA. Restaurants paying 5% without input credit file the same way.</p>
+        <div className="mt-4 border-t border-ink/5 pt-3">
+          <Button variant="secondary" onClick={eInvoice} disabled={!b2b} data-testid="einvoice"><Download className="size-4" /> E-invoice JSON ({b2b} B2B bills)</Button>
+          <p className="mt-2 text-xs text-ink/50">For businesses that must issue e-invoices: upload this file on einvoice1.gst.gov.in (Bulk upload) to get the IRN and QR for each bill.</p>
+        </div>
       </Section>
     </>
   );

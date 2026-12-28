@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { BellRing, CalendarCheck, GlassWater, Loader2, Receipt, Star, X } from "lucide-react";
 import { useState } from "react";
-import { bookTable, callWaiter, giveFeedback } from "@/lib/pos";
+import { bookTable, callWaiter, giveFeedback, paymentLink } from "@/lib/pos";
 import type { ServiceRequest, Store } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -69,7 +69,10 @@ export function CallWaiter({ store, table, theme, gradient, raised }: { store: S
 }
 
 /** "Book a table" form (requests show up in Bookings for the shop to confirm). */
-export function BookTable({ store, theme, gradient, open, onClose }: { store: Store; theme: SiteTheme; gradient: string; open: boolean; onClose: () => void }) {
+export function BookTable({ store, theme, gradient, open, onClose, services = [] }: { store: Store; theme: SiteTheme; gradient: string; open: boolean; onClose: () => void; services?: { name: string; price: number }[] }) {
+  const salon = store.business_type === "salon";
+  const [service, setService] = useState("");
+  const [stylist, setStylist] = useState("");
   const [f, setF] = useState(() => {
     const tomorrow = new Date(Date.now() + 86_400_000);
     tomorrow.setHours(20, 0, 0, 0);
@@ -87,7 +90,8 @@ export function BookTable({ store, theme, gradient, open, onClose }: { store: St
     if (isNaN(at.getTime()) || at.getTime() < Date.now()) return setErr("Pick a time in the future");
     setBusy(true);
     try {
-      await bookTable(store.id, { name: f.name.trim(), phone: f.phone.trim(), party: Math.max(1, Number(f.party) || 1), at: at.toISOString(), note: f.note.trim() });
+      if (salon && services.length && !service) { setBusy(false); return setErr("Pick a service"); }
+      await bookTable(store.id, { name: f.name.trim(), phone: f.phone.trim(), party: Math.max(1, Number(f.party) || 1), at: at.toISOString(), note: f.note.trim(), service, staff: stylist.trim() });
       setDone(true);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not book");
@@ -106,7 +110,16 @@ export function BookTable({ store, theme, gradient, open, onClose }: { store: St
         </div>
       ) : (
         <>
-          <h3 className="text-xl font-bold">Book a table</h3>
+          <h3 className="text-xl font-bold">{salon ? "Book an appointment" : "Book a table"}</h3>
+          {salon && services.length > 0 && (
+            <div className="mt-4 space-y-2">
+              <select className={inputCls} style={style} value={service} onChange={(e) => setService(e.target.value)} data-testid="book-service">
+                <option value="">Choose a service…</option>
+                {services.map((s) => <option key={s.name} value={s.name}>{s.name} · ₹{s.price}</option>)}
+              </select>
+              <input className={inputCls} style={style} placeholder="Preferred stylist (optional)" value={stylist} onChange={(e) => setStylist(e.target.value)} />
+            </div>
+          )}
           <div className="mt-4 space-y-2">
             <input className={inputCls} style={style} placeholder="Your name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} data-testid="book-name" />
             <input className={inputCls} style={style} type="tel" placeholder="Mobile number" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} data-testid="book-phone" />
@@ -150,6 +163,37 @@ export function FeedbackBox({ store, theme, gradient, orderId }: { store: Store;
           </button>
         </>
       )}
+    </div>
+  );
+}
+
+/** "Pay online" on the customer's phone: opens the shop's Razorpay page; the bill is made by itself when paid. */
+export function PayOnline({ storeId, orderIds, amount, gradient }: { storeId: string; orderIds: string[]; amount: number; gradient: string }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  if (!orderIds.length) return null;
+  return (
+    <div className="mb-4">
+      <button
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setErr("");
+          try {
+            const r = await paymentLink(storeId, orderIds);
+            window.location.href = r.url;
+          } catch (e) {
+            setErr(e instanceof Error ? e.message : "Could not open payment");
+            setBusy(false);
+          }
+        }}
+        className="flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 font-bold text-white shadow-lg disabled:opacity-60"
+        style={{ background: gradient }}
+        data-testid="pay-online"
+      >
+        {busy && <Loader2 className="size-4 animate-spin" />} Pay ₹{amount.toFixed(2)} online (UPI / card)
+      </button>
+      {err && <p className="mt-2 text-sm text-red-500">{err}</p>}
     </div>
   );
 }

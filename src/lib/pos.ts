@@ -26,6 +26,8 @@ import type {
   ServiceRequest,
   StaffMember,
   StockMove,
+  Task,
+  TaskLog,
   Vendor,
 } from "./types";
 import { uid } from "./utils";
@@ -43,11 +45,14 @@ type Rows = {
   service_requests: ServiceRequest;
   audit_log: AuditEntry;
   attendance: Attendance;
+  tasks: Task;
+  task_logs: TaskLog;
 };
 type Coll = keyof Rows;
 const TABLE: Record<Coll, string> = {
   staff: "store_staff", customers: "customers", coupons: "coupons", ingredients: "ingredients", vendors: "vendors", purchases: "purchases",
   stock_moves: "stock_moves", reservations: "reservations", feedback: "feedback", service_requests: "service_requests", audit_log: "audit_log", attendance: "attendance",
+  tasks: "tasks", task_logs: "task_logs",
 };
 const DATE_COL: Partial<Record<Coll, string>> = { reservations: "at", attendance: "clock_in" };
 
@@ -322,14 +327,16 @@ export const saveReservation = (row: Partial<Reservation> & { store_id: string }
 export const deleteReservation = (id: string) => deleteRow("reservations", id);
 
 /** Customer: book a table from the website. */
-export async function bookTable(storeId: string, r: { name: string; phone: string; party: number; at: string; note: string }) {
+export async function bookTable(storeId: string, r: { name: string; phone: string; party: number; at: string; note: string; service?: string; staff?: string; duration?: number }) {
   if (IS_DEMO) {
     mutate((db) => {
-      coll(db, "reservations").push({ id: uid(), store_id: storeId, name: r.name, phone: normPhone(r.phone), party: r.party, at: r.at, note: r.note, status: "requested", table_label: "", source: "website", created_at: new Date().toISOString() });
+      coll(db, "reservations").push({ id: uid(), store_id: storeId, name: r.name, phone: normPhone(r.phone), party: r.party, at: r.at, note: r.note, status: "requested", table_label: "", source: "website", service: r.service ?? "", staff_name: r.staff ?? "", duration: r.duration ?? 0, created_at: new Date().toISOString() });
     });
     return;
   }
-  const { error } = await supabase().rpc("book_table", { p_store: storeId, p_name: r.name, p_phone: r.phone, p_party: r.party, p_at: r.at, p_note: r.note });
+  const { error } = r.service
+    ? await supabase().rpc("book_table_v2", { p_store: storeId, p_name: r.name, p_phone: r.phone, p_party: r.party, p_at: r.at, p_note: r.note, p_service: r.service, p_staff: r.staff ?? "", p_duration: r.duration ?? 0 })
+    : await supabase().rpc("book_table", { p_store: storeId, p_name: r.name, p_phone: r.phone, p_party: r.party, p_at: r.at, p_note: r.note });
   fail(error);
 }
 
@@ -567,4 +574,78 @@ export async function moveOrders(ids: string[], table: string | null) {
   }
   const { error } = await supabase().from("orders").update({ table_label: label }).in("id", ids);
   fail(error);
+}
+
+/* ------------------------------------------------------------------ */
+/* Daily tasks (opening / closing checklists)                          */
+/* ------------------------------------------------------------------ */
+
+export const listTasks = (storeId: string) => listRows("tasks", storeId, { ascending: true }).then((r) => r.sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at)));
+export const saveTask = (row: Partial<Task> & { store_id: string }) => saveRow("tasks", { shift: "any", active: true, sort: 0, ...row });
+export const deleteTask = (id: string) => deleteRow("tasks", id);
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+export const listTaskLogs = (storeId: string, day = today()) => listRows("task_logs", storeId, { where: { day }, ascending: true });
+export async function tickTask(storeId: string, taskId: string, done: boolean) {
+  const day = today();
+  if (IS_DEMO) {
+    mutate((db) => {
+      const rows = coll(db, "task_logs");
+      const i = rows.findIndex((r) => r.task_id === taskId && r.day === day);
+      if (done && i < 0) rows.push({ id: uid(), store_id: storeId, task_id: taskId, day, done_by: demoActor(db, storeId), created_at: new Date().toISOString() });
+      if (!done && i >= 0) rows.splice(i, 1);
+    });
+    return;
+  }
+  if (done) {
+    const { error } = await supabase().from("task_logs").insert({ store_id: storeId, task_id: taskId, day });
+    if (error && !/duplicate/i.test(error.message)) fail(error);
+  } else {
+    const { error } = await supabase().from("task_logs").delete().eq("task_id", taskId).eq("day", day);
+    fail(error);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* The shop's own Razorpay + WhatsApp Business keys (owner only)       */
+/* ------------------------------------------------------------------ */
+
+export type ShopKeys = { rzp_key_id: string; rzp_key_secret: string; rzp_webhook_secret: string; wa_phone_id: string; wa_token: string; wa_template: string; wa_lang: string };
+const NO_KEYS: ShopKeys = { rzp_key_id: "", rzp_key_secret: "", rzp_webhook_secret: "", wa_phone_id: "", wa_token: "", wa_template: "", wa_lang: "en" };
+
+export async function getShopKeys(storeId: string): Promise<ShopKeys> {
+  if (IS_DEMO) return { ...NO_KEYS, ...(load().secrets?.[storeId] ?? {}) } as ShopKeys;
+  const { data, error } = await supabase().from("store_secrets").select("rzp_key_id, rzp_key_secret, rzp_webhook_secret, wa_phone_id, wa_token, wa_template, wa_lang").eq("store_id", storeId).maybeSingle();
+  fail(error);
+  return { ...NO_KEYS, ...((data ?? {}) as Partial<ShopKeys>) };
+}
+
+export async function saveShopKeys(storeId: string, keys: Partial<ShopKeys>) {
+  const clean = Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, String(v ?? "").trim()])) as Partial<ShopKeys>;
+  if (clean.rzp_key_id && !/^rzp_(test|live)_\w+$/.test(clean.rzp_key_id)) throw new Error("The Razorpay Key ID starts with rzp_live_ or rzp_test_");
+  if (IS_DEMO) {
+    mutate((db) => {
+      db.secrets = { ...(db.secrets ?? {}), [storeId]: { api_key_hint: "", webhook_url: "", webhook_secret: "", ...(db.secrets?.[storeId] ?? {}), ...clean } };
+    });
+    return;
+  }
+  const { error } = await supabase().from("store_secrets").upsert({ store_id: storeId, ...clean, updated_at: new Date().toISOString() });
+  fail(error);
+}
+
+/** Razorpay payment link for open orders (customer pays by UPI / card; the bill is made by itself). */
+export async function paymentLink(storeId: string, orderIds: string[]): Promise<{ url: string; amount: number }> {
+  if (IS_DEMO) throw new Error("Online payment needs the live database (not available in demo mode).");
+  const res = await fetch("/api/pay/link", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ store_id: storeId, order_ids: orderIds }) });
+  const j = (await res.json().catch(() => ({}))) as { url?: string; amount?: number; error?: string };
+  if (!res.ok || !j.url) throw new Error(j.error || "Could not make the payment link");
+  return { url: j.url, amount: j.amount ?? 0 };
+}
+
+/** Send a bill on WhatsApp from the shop's own WhatsApp Business number. */
+export async function sendWhatsappBill(invoiceId: string): Promise<void> {
+  if (IS_DEMO) throw new Error("WhatsApp sending needs the live database (not available in demo mode).");
+  const token = (await supabase().auth.getSession()).data.session?.access_token;
+  const res = await fetch("/api/whatsapp/bill", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token ?? ""}` }, body: JSON.stringify({ invoice_id: invoiceId }) });
+  const j = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new Error(j.error || "WhatsApp message not sent");
 }

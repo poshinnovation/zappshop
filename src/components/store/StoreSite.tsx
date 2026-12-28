@@ -9,7 +9,7 @@ import { activePlan, cn, inr, lineFor, lineKey, spotFor, uid, variantsOf } from 
 import { ItemPicker } from "@/components/pos/ItemPicker";
 import { isLoose, settingsOf, storeBill } from "@/lib/gst";
 import type { OrderType } from "@/lib/types";
-import { BookTable, CallWaiter, FeedbackBox } from "./SiteExtras";
+import { BookTable, CallWaiter, FeedbackBox, PayOnline } from "./SiteExtras";
 import { itemEmoji } from "./emoji";
 import { itemPhoto } from "./photos";
 import { lookOf, MenuItemCard } from "./MenuItemCard";
@@ -856,10 +856,10 @@ export function StoreSite({
       {!kiosk && tableLabel && ss.callWaiter && canOrder && !preview && <CallWaiter store={store} table={tableLabel} theme={t} gradient={gradient} raised={count > 0} />}
       {ss.reservations && !tableLabel && !kiosk && !preview && (
         <button onClick={() => setBooking(true)} className={cn("fixed left-4 z-20 rounded-full px-3.5 py-2.5 text-sm font-bold shadow-xl", count > 0 ? "bottom-24" : "bottom-4")} style={{ background: t.surface, color: t.text, boxShadow: `0 0 0 1px ${t.border}, 0 10px 30px -10px rgba(0,0,0,.35)` }} data-testid="book-open">
-          📅 Book a table
+          📅 {store.business_type === "salon" ? "Book appointment" : "Book a table"}
         </button>
       )}
-      <BookTable store={store} theme={t} gradient={gradient} open={booking} onClose={() => setBooking(false)} />
+      <BookTable store={store} theme={t} gradient={gradient} open={booking} onClose={() => setBooking(false)} services={store.business_type === "salon" ? items.filter((i) => i.available).map((i) => ({ name: i.name, price: i.price })) : []} />
       <ItemPicker item={pick} onClose={() => setPick(null)} onAdd={(l) => setCart((c) => { const k = lineKey(l); const ex = c.find((x) => lineKey(x) === k && x.price === l.price); return ex ? c.map((x) => (x === ex ? { ...x, qty: Math.round((x.qty + l.qty) * 1000) / 1000 } : x)) : [...c, l]; })} accent={d.primary} />
       {!kiosk && tracker.orders.length > 0 && !checkout && placed === null && !trackOpen && (
         <div className={cn("sticky z-20 mx-auto max-w-3xl px-4", count > 0 ? "bottom-24" : "bottom-4")}>
@@ -918,6 +918,7 @@ export function StoreSite({
               ) : trackOpen ? (
                 <>
                   <h3 className={cn("mb-4 text-xl font-bold", FONT[d.font])}>Your orders{tableLabel ? ` · ${spotFor(store.business_type).Noun} ${tableLabel}` : ""}</h3>
+                  {ss.onlinePay && !demo && tracker.due > 0 && <PayOnline storeId={store.id} orderIds={tracker.orders.filter((o) => o.status !== "cancelled" && o.payment_status !== "paid").map((o) => o.id)} amount={tracker.due} gradient={gradient} />}
                   <TrackerList store={store} orders={tracker.orders} allDone={tracker.allDone} due={tracker.due} onClaim={tracker.claim} onAskBill={tracker.askBill} onOrderMore={closeSheet} theme={t} primary={d.primary} accent={d.accent} />
                 </>
               ) : (
