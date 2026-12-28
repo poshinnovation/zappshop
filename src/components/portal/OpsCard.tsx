@@ -1,8 +1,8 @@
 "use client";
 
-import { Archive, Banknote, QrCode, ShieldCheck, Trash2 } from "lucide-react";
+import { Archive, Banknote, QrCode, ShieldCheck, Trash2, Wallet } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Card, errMsg, toast } from "@/components/ui";
+import { Card, CardHeader, errMsg, toast } from "@/components/ui";
 import { purgeDayData, updateStore } from "@/lib/api";
 import type { Store } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -49,8 +49,7 @@ export function OpsCard({ store, onSaved }: { store: Store; onSaved: () => Promi
 
   return (
     <Card className={cn(busy && "pointer-events-none opacity-70")}>
-      <h2 className="font-display text-lg font-bold">Orders & payments</h2>
-      <p className="mb-4 text-sm text-ink/50">Choose what fits your shop. You can change this any time.</p>
+      <CardHeader icon={<Wallet />} title="Orders & payments" subtitle="Choose what fits your shop. You can change this any time." />
 
       <p className="mb-2 text-xs font-bold uppercase tracking-wide text-ink/50">How customers pay</p>
       <div className="space-y-2">

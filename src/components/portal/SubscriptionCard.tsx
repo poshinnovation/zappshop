@@ -2,7 +2,7 @@
 
 import { BellRing, Check, Crown, RefreshCw, ShieldCheck, Tag, X, XCircle } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { Badge, Button, Card, errMsg, Input, toast } from "@/components/ui";
+import { Badge, Button, Card, CardHeader, errMsg, Input, toast } from "@/components/ui";
 import { buyPlan, cancelAutopay, checkPromo, getAutopay } from "@/lib/billing";
 import { applyPromo, normalizeCode, PROMO_STORAGE_KEY, promoLabel, type AppliedPromo } from "@/lib/promo";
 import { useAsync } from "@/lib/hooks";
@@ -127,15 +127,12 @@ export function SubscriptionCard({ store, ownerName, onChanged }: { store: Store
 
   return (
     <Card className="h-fit" data-testid="subscription-card">
-      <div className="flex items-center justify-between">
-        <h2 className="font-display text-lg font-bold">Subscription</h2>
-        <Badge tone={current === "free" ? "gray" : "purple"}><Crown className="size-3" /> {PLANS[current].name}</Badge>
-      </div>
+      <CardHeader icon={<Crown />} title="Subscription" action={<Badge tone={current === "free" ? "gray" : "purple"}><Crown className="size-3" /> {PLANS[current].name}</Badge>} />
 
       {/* Current status */}
       <div
         className={cn(
-          "mt-4 rounded-2xl p-4",
+          "rounded-2xl p-4",
           current === "free" ? "bg-mist" : autoOn ? "bg-gradient-to-br from-zpink-50 to-purple-50 ring-1 ring-zpurple/15" : "bg-amber-50 ring-1 ring-amber-200",
         )}
         data-testid="plan-status"

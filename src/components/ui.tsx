@@ -107,6 +107,25 @@ export function Card({ className, children }: { className?: string; children: Re
   return <div className={cn("rounded-2xl border border-ink/[0.06] bg-white p-5 shadow-[0_1px_2px_rgba(30,41,59,0.04),0_8px_24px_-12px_rgba(147,51,234,0.12)]", className)}>{children}</div>;
 }
 
+/** Title row of a card: tinted icon, title, one-line description, optional action on the right. */
+export function CardHeader({ icon, title, subtitle, action, tone = "purple" }: { icon?: ReactNode; title: string; subtitle?: ReactNode; action?: ReactNode; tone?: "purple" | "green" }) {
+  return (
+    <div className="mb-5 flex items-start gap-3">
+      {icon && <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl [&>svg]:size-5", tone === "green" ? "bg-emerald-50 text-emerald-600" : "bg-purple-50 text-zpurple")}>{icon}</span>}
+      <div className="min-w-0 flex-1">
+        <h2 className="font-display text-lg font-bold leading-tight text-ink">{title}</h2>
+        {subtitle && <p className="mt-1 text-sm leading-relaxed text-ink/55">{subtitle}</p>}
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
+    </div>
+  );
+}
+
+/** Bottom bar of a card that holds its save button. */
+export function CardFooter({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn("-mx-5 -mb-5 mt-6 flex flex-wrap items-center justify-end gap-2 rounded-b-2xl border-t border-ink/[0.06] bg-mist/40 px-5 py-3.5", className)}>{children}</div>;
+}
+
 export function Badge({ children, tone = "pink", className }: { children: ReactNode; tone?: "pink" | "purple" | "green" | "amber" | "gray" | "red" | "blue"; className?: string }) {
   const tones = {
     pink: "bg-zpink-50 text-pink-600 ring-zpink-soft/60",

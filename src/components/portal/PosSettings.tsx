@@ -1,9 +1,9 @@
 "use client";
 
-import { Copy, CreditCard, KeyRound, MessageCircle, Plus, Store as StoreIcon, Trash2, Webhook } from "lucide-react";
+import { Building2, Copy, CreditCard, KeyRound, MessageCircle, Plus, Receipt, SlidersHorizontal, Trash2, Webhook } from "lucide-react";
 import { useState } from "react";
 import { useStore } from "@/components/portal/StoreContext";
-import { Button, Card, errMsg, Field, Input, Select, Textarea, toast, Toggle } from "@/components/ui";
+import { Button, Card, CardFooter, CardHeader, errMsg, Field, Input, Select, Textarea, toast, Toggle } from "@/components/ui";
 import { createStore, setCurrentStore, updateStore } from "@/lib/api";
 import { GST_RATES, isGstin } from "@/lib/gst";
 import { useAsync } from "@/lib/hooks";
@@ -49,8 +49,7 @@ export function GstCard() {
 
   return (
     <Card>
-      <h2 className="font-display text-lg font-bold">GST & billing</h2>
-      <p className="mb-4 text-sm text-ink/50">Registered for GST? Add your GSTIN: bills become tax invoices with CGST/SGST (or IGST) and HSN. Not registered? Leave it empty and set GST to 0.</p>
+      <CardHeader icon={<Receipt />} title="GST & billing" subtitle="Registered for GST? Add your GSTIN: bills become tax invoices with CGST/SGST (or IGST) and HSN. Not registered? Leave it empty and set GST to 0." />
       <form onSubmit={save} className="space-y-4" data-testid="gst-form">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="GSTIN" hint="Empty = not registered for GST">
@@ -74,20 +73,22 @@ export function GstCard() {
             <Field label="PIN code" hint="For GST e-invoices"><Input inputMode="numeric" maxLength={6} value={f.pin} onChange={(e) => setF({ ...f, pin: e.target.value })} /></Field>
           </div>
         )}
-        <div className="space-y-2 rounded-2xl bg-mist/60 p-3">
+        <div className="flex flex-col items-start gap-3 rounded-2xl bg-mist/60 p-4">
           <Toggle checked={f.inclusive} onChange={(v) => setF({ ...f, inclusive: v })} label="My prices already include GST (MRP / retail)" />
           {registered && <Toggle checked={f.interState} onChange={(v) => setF({ ...f, interState: v })} label="I mostly sell to other states (IGST instead of CGST + SGST)" />}
           <Toggle checked={f.roundOff} onChange={(v) => setF({ ...f, roundOff: v })} label="Round bill totals to the nearest rupee" />
         </div>
+        <p className="pt-2 text-xs font-bold uppercase tracking-wide text-ink/50">Extra charges</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Service charge % (dine-in)" hint="Optional. Staff can remove it on a bill"><Input type="number" min="0" max="25" step="0.5" value={f.service} onChange={(e) => setF({ ...f, service: e.target.value })} placeholder="0" /></Field>
-          <Field label="Packaging charge ₹ (takeaway / delivery)"><Input type="number" min="0" step="1" value={f.packaging} onChange={(e) => setF({ ...f, packaging: e.target.value })} placeholder="0" /></Field>
-          <Field label="Delivery charge ₹"><Input type="number" min="0" step="1" value={f.delivery} onChange={(e) => setF({ ...f, delivery: e.target.value })} placeholder="0" /></Field>
-          <Field label="Minimum order for delivery ₹"><Input type="number" min="0" step="1" value={f.minDelivery} onChange={(e) => setF({ ...f, minDelivery: e.target.value })} placeholder="0" /></Field>
+          <Field label="Packaging charge ₹" hint="Takeaway and delivery orders"><Input type="number" min="0" step="1" value={f.packaging} onChange={(e) => setF({ ...f, packaging: e.target.value })} placeholder="0" /></Field>
+          <Field label="Delivery charge ₹" hint="Added to delivery orders"><Input type="number" min="0" step="1" value={f.delivery} onChange={(e) => setF({ ...f, delivery: e.target.value })} placeholder="0" /></Field>
+          <Field label="Minimum order for delivery ₹" hint="Smaller delivery orders are refused"><Input type="number" min="0" step="1" value={f.minDelivery} onChange={(e) => setF({ ...f, minDelivery: e.target.value })} placeholder="0" /></Field>
         </div>
+        <p className="pt-2 text-xs font-bold uppercase tracking-wide text-ink/50">Printed bill</p>
         <Field label="Message at the bottom of bills"><Textarea rows={2} value={f.footer} onChange={(e) => setF({ ...f, footer: e.target.value })} placeholder="Thank you! Visit again" /></Field>
         <Toggle checked={f.hideBranding} onChange={(v) => setF({ ...f, hideBranding: v })} label="Hide “Powered by ZappShop” on bills" />
-        <Button type="submit" loading={saving} data-testid="gst-save">Save GST & billing</Button>
+        <CardFooter><Button type="submit" loading={saving} data-testid="gst-save">Save GST & billing</Button></CardFooter>
       </form>
     </Card>
   );
@@ -125,10 +126,9 @@ export function FeaturesCard() {
 
   return (
     <Card>
-      <h2 className="font-display text-lg font-bold">Features</h2>
-      <p className="mb-4 text-sm text-ink/50">Turn on what your shop uses.</p>
+      <CardHeader icon={<SlidersHorizontal />} title="Features" subtitle="Turn on what your shop uses." />
       <div className="space-y-5" data-testid="features-form">
-        <section className="space-y-2">
+        <section className="flex flex-col items-start gap-3">
           <p className="text-xs font-bold uppercase tracking-wide text-ink/50">On your website / QR menu</p>
           <Toggle checked={web.takeaway} onChange={(v) => setWeb({ ...web, takeaway: v })} label="Takeaway orders (pick up)" />
           <Toggle checked={web.delivery} onChange={(v) => setWeb({ ...web, delivery: v })} label="Home delivery orders" />
@@ -175,8 +175,8 @@ export function FeaturesCard() {
           <p className="text-xs text-ink/50">Comma separated. Give each dish a section in the menu; each kitchen screen / printer can show only its section.</p>
         </section>
 
-        <Button onClick={save} loading={saving} data-testid="features-save">Save features</Button>
       </div>
+      <CardFooter><Button onClick={save} loading={saving} data-testid="features-save">Save features</Button></CardFooter>
     </Card>
   );
 }
@@ -221,8 +221,7 @@ export function OutletsCard() {
 
   return (
     <Card>
-      <h2 className="flex items-center gap-2 font-display text-lg font-bold"><StoreIcon className="size-5" /> Outlets</h2>
-      <p className="mb-3 text-sm text-ink/50">Run several branches from one login. Switch between them at the top. Each outlet has its own plan.</p>
+      <CardHeader icon={<Building2 />} title="Outlets" subtitle="Run several branches from one login. Switch between them at the top. Each outlet has its own plan." />
       <ul className="mb-3 space-y-1 text-sm">
         {owned.map((o) => <li key={o.store.id} className={cn("rounded-lg px-2 py-1", o.store.id === store.id && "bg-zpink-50 font-bold text-zpurple")}>{o.store.name}</li>)}
       </ul>
@@ -273,8 +272,7 @@ export function IntegrationsCard() {
   const base = typeof location !== "undefined" ? location.origin : "https://zappshop.com";
   return (
     <Card>
-      <h2 className="flex items-center gap-2 font-display text-lg font-bold"><KeyRound className="size-5" /> API & webhooks</h2>
-      <p className="mb-3 text-sm text-ink/50">Connect your accounting, delivery or own software. Keep the key secret.</p>
+      <CardHeader icon={<KeyRound />} title="API & webhooks" subtitle="Connect your accounting, delivery or own software. Keep the key secret." />
       {sec.error && <p className="mb-2 text-xs text-red-600">{sec.error}</p>}
       <div className="space-y-2 text-sm">
         <p>API key: {sec.data?.has_key ? <b>…{sec.data.api_key_hint}</b> : <span className="text-ink/50">none</span>}</p>
@@ -302,7 +300,7 @@ Header: Authorization: Bearer <your key>`}</pre>
         </details>
       </div>
       <div className="mt-4 space-y-2 border-t border-ink/5 pt-4">
-        <p className="flex items-center gap-1.5 text-sm font-bold"><Webhook className="size-4" /> Webhook</p>
+        <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink/50"><Webhook className="size-4" /> Webhook</p>
         <p className="text-xs text-ink/50">We POST new orders, order status changes and new bills to this address.</p>
         <Input placeholder="https://your-server.com/zappshop" value={hook} onChange={(e) => setUrl(e.target.value)} data-testid="webhook-url" />
         {(secret || sec.data?.webhook_secret) && <p className="break-all text-[11px] text-ink/50">Signing secret: <code>{secret || sec.data?.webhook_secret}</code> · header X-ZappShop-Signature = HMAC-SHA256 of “event|id|timestamp”.</p>}
@@ -342,11 +340,11 @@ export function ConnectCard() {
   }
 
   return (
-    <Card className="space-y-5 p-5" data-testid="connect-card">
-      <div className="space-y-3">
-        <p className="flex items-center gap-2 font-display text-lg font-bold"><CreditCard className="size-5 text-zpurple" /> Online payments (your Razorpay)</p>
-        <p className="text-xs text-ink/55">Customers pay by UPI / card from their phone, or you show a payment QR. When the money arrives the bill is made and the table is cleared by itself. Money goes straight to your Razorpay account.</p>
-        <div className="grid gap-2 sm:grid-cols-2">
+    <>
+    <Card data-testid="connect-card">
+      <CardHeader icon={<CreditCard />} title="Online payments (your Razorpay)" subtitle="Customers pay by UPI / card from their phone, or you show a payment QR. When the money arrives the bill is made and the table is cleared by itself. Money goes straight to your Razorpay account." />
+      <div className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Key ID"><Input placeholder="rzp_live_…" value={k.rzp_key_id ?? ""} onChange={(e) => set({ rzp_key_id: e.target.value })} data-testid="rzp-id" /></Field>
           <Field label="Key secret"><Input type="password" value={k.rzp_key_secret ?? ""} onChange={(e) => set({ rzp_key_secret: e.target.value })} /></Field>
         </div>
@@ -355,20 +353,22 @@ export function ConnectCard() {
         </Field>
         <div className="flex gap-2"><Input readOnly value={hook} className="text-xs" /><Button size="sm" variant="secondary" onClick={() => { navigator.clipboard.writeText(hook); toast.success("Copied"); }}><Copy className="size-4" /></Button></div>
         {k.rzp_key_id && <Toggle checked={st.onlinePay !== false && !!st.onlinePay} onChange={async (v) => { await updateStore(store.id, { settings: { ...st, onlinePay: v } }); refreshStore(); }} label="Show “Pay online” to customers on the QR menu" />}
-        <Button size="sm" onClick={() => save("pay")} loading={busy === "pay"} data-testid="rzp-save">Save Razorpay</Button>
       </div>
-      <div className="space-y-3 border-t border-ink/5 pt-5">
-        <p className="flex items-center gap-2 font-display text-lg font-bold"><MessageCircle className="size-5 text-emerald-600" /> WhatsApp bills (your WhatsApp Business)</p>
-        <p className="text-xs text-ink/55">Bills go out by themselves from your own number (Meta WhatsApp Cloud API). In Meta Business → WhatsApp → Message templates, create a <b>Utility</b> template with 4 variables: {"{{1}}"} customer name, {"{{2}}"} shop name, {"{{3}}"} bill number, {"{{4}}"} amount. Meta charges per message.</p>
-        <div className="grid gap-2 sm:grid-cols-2">
+      <CardFooter><Button onClick={() => save("pay")} loading={busy === "pay"} data-testid="rzp-save">Save Razorpay</Button></CardFooter>
+    </Card>
+    <Card>
+      <CardHeader icon={<MessageCircle />} tone="green" title="WhatsApp bills (your WhatsApp Business)" subtitle={<>Bills go out by themselves from your own number (Meta WhatsApp Cloud API). In Meta Business → WhatsApp → Message templates, create a <b>Utility</b> template with 4 variables: {"{{1}}"} customer name, {"{{2}}"} shop name, {"{{3}}"} bill number, {"{{4}}"} amount. Meta charges per message.</>} />
+      <div className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Phone number ID"><Input value={k.wa_phone_id ?? ""} onChange={(e) => set({ wa_phone_id: e.target.value })} /></Field>
           <Field label="Permanent access token"><Input type="password" value={k.wa_token ?? ""} onChange={(e) => set({ wa_token: e.target.value })} /></Field>
           <Field label="Template name"><Input placeholder="bill_receipt" value={k.wa_template ?? ""} onChange={(e) => set({ wa_template: e.target.value })} /></Field>
           <Field label="Template language code"><Input placeholder="en" value={k.wa_lang ?? "en"} onChange={(e) => set({ wa_lang: e.target.value })} /></Field>
         </div>
         {k.wa_template && <Toggle checked={!!st.waAuto} onChange={async (v) => { await updateStore(store.id, { settings: { ...st, waAuto: v } }); refreshStore(); }} label="Send every bill with a mobile number automatically" />}
-        <Button size="sm" onClick={() => save("wa")} loading={busy === "wa"}>Save WhatsApp</Button>
       </div>
+      <CardFooter><Button onClick={() => save("wa")} loading={busy === "wa"}>Save WhatsApp</Button></CardFooter>
     </Card>
+    </>
   );
 }

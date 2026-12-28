@@ -1,12 +1,12 @@
 "use client";
 
-import { ImagePlus, Trash2 } from "lucide-react";
+import { ImagePlus, Store as StoreIcon, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useStore } from "@/components/portal/StoreContext";
 import { OpsCard } from "@/components/portal/OpsCard";
 import { ConnectCard, FeaturesCard, GstCard, IntegrationsCard, OutletsCard } from "@/components/portal/PosSettings";
 import { SubscriptionCard } from "@/components/portal/SubscriptionCard";
-import { Button, Card, errMsg, Field, Input, PageHeader, Select, toast } from "@/components/ui";
+import { Button, Card, CardFooter, CardHeader, errMsg, Field, Input, PageHeader, Select, toast } from "@/components/ui";
 import { updateStore, uploadImage } from "@/lib/api";
 import type { BusinessType } from "@/lib/types";
 import { BUSINESS_TYPES, cn } from "@/lib/utils";
@@ -48,8 +48,10 @@ export default function SettingsPage() {
   return (
     <div>
       <PageHeader title="Settings" subtitle="Store details, GST & billing, features, outlets, integrations and your subscription." />
-      <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="space-y-6">
         <Card>
+          <CardHeader icon={<StoreIcon />} title="Store details" subtitle="Your shop’s name, link, contact and how customers pay you." />
           <form onSubmit={save} className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Store name"><Input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
@@ -87,18 +89,19 @@ export default function SettingsPage() {
               </div>
             </Field>
             <Field label="Address"><Input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></Field>
-            <Button type="submit" loading={saving}>Save settings</Button>
+            <CardFooter><Button type="submit" loading={saving}>Save store details</Button></CardFooter>
           </form>
         </Card>
         <GstCard />
         <FeaturesCard />
+        <ConnectCard />
+        <IntegrationsCard />
+        </div>
 
-        <div className="space-y-6">
+        <div className="space-y-6 xl:sticky xl:top-6">
           <SubscriptionCard store={store} ownerName={me.full_name} onChanged={refreshStore} />
           <OpsCard store={store} onSaved={refreshStore} />
           <OutletsCard />
-          <ConnectCard />
-          <IntegrationsCard />
         </div>
       </div>
     </div>
