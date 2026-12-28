@@ -35,7 +35,7 @@ Without Supabase keys, the app runs in **demo mode**: data is saved in your brow
 ## Connect the real database (Supabase, free plan)
 
 1. Create a free project at https://supabase.com (pick the Mumbai region for India).
-2. In the dashboard, open **SQL Editor → New query**, paste all of `supabase/schema.sql`, and click **Run**. Then run `supabase/013_contact_messages.sql`, `014_promo_codes.sql`, `015_pos_suite.sql` and `016_pos_more.sql` the same way, in that order (schema.sql covers up to 012). An existing database only needs the files it hasn't run yet.
+2. In the dashboard, open **SQL Editor → New query**, paste all of `supabase/schema.sql`, and click **Run**. Then run `supabase/013_contact_messages.sql`, `014_promo_codes.sql`, `015_pos_suite.sql`, `016_pos_more.sql` and `017_growth.sql` the same way, in that order (schema.sql covers up to 012). An existing database only needs the files it hasn't run yet.
    - Keep **Authentication → Email → Confirm email** on: staff accounts are matched by their confirmed email.
 3. Open **Project Settings → API** and copy the **Project URL** and the **anon public** key.
 4. Copy `.env.example` to `.env.local` and fill in:
@@ -78,6 +78,9 @@ supabase/schema.sql    database tables, security policies, functions
 ```
 
 ## Shop integrations (each shop uses its own accounts)
+
+- **Daily WhatsApp summary**: set `CRON_SECRET` (any long random text) in Vercel → Environment Variables. `vercel.json` runs `/api/cron/daily` at 17:30 UTC (11 pm India) and sends each shop that turned it on its day's sales from its own WhatsApp Business number (template with 5 variables: shop, date, sales, bills, payments).
+- **WhatsApp offers to all customers**: Customers → WhatsApp offers → "Send to all at once" with a Meta-approved Marketing template (owner only, 25 per request).
 
 - **Online payments, auto-confirmed:** Settings → Online payments with the shop's Razorpay keys, plus a Razorpay webhook to `/api/pay/webhook` (event `payment_link.paid`). Needs `ZAPPSHOP_PAYMENT_SECRET` on the server.
 - **WhatsApp bills:** Settings → WhatsApp bills with the shop's Meta WhatsApp Cloud API phone number ID, token and an approved 4-variable template.

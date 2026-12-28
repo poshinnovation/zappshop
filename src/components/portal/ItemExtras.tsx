@@ -12,7 +12,7 @@ export const UNITS = ["pcs", "plate", "kg", "g", "l", "ml", "m", "box", "pack", 
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /** GST, codes, stock, kitchen section, add-ons and recipe for one item. */
-export function ItemExtras({ draft, setDraft, store, ingredients }: { draft: Partial<Item>; setDraft: (d: Partial<Item>) => void; store: Store; ingredients: Ingredient[] }) {
+export function ItemExtras({ draft, setDraft, store, ingredients, items = [] }: { draft: Partial<Item>; setDraft: (d: Partial<Item>) => void; store: Store; ingredients: Ingredient[]; items?: Item[] }) {
   const [open, setOpen] = useState(!!(draft.tax_rate !== undefined && draft.tax_rate !== null) || !!draft.hsn || !!draft.addons?.length || !!draft.track_stock);
   const stations = store.settings?.stations ?? [];
   const groups = draft.addons ?? [];
@@ -127,6 +127,25 @@ export function ItemExtras({ draft, setDraft, store, ingredients }: { draft: Par
               })}
             </div>
           )}
+
+          {items.length > 1 && (
+            <div data-testid="combo-editor">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-bold">Combo / meal deal (items inside)</p>
+                <button type="button" className="text-xs font-semibold text-zpurple" onClick={() => { const first = items.find((x) => x.id !== draft.id && !x.combo?.length); if (first) setDraft({ ...draft, combo: [...(draft.combo ?? []), { item_id: first.id, name: first.name, qty: 1 }] }); }} data-testid="combo-add"><Plus className="inline size-3" /> Add item</button>
+              </div>
+              <p className="text-xs text-ink/50">Sold at this item&apos;s price. The kitchen sees what&apos;s inside and stock of each item is used.</p>
+              {(draft.combo ?? []).map((c, i) => (
+                <div key={i} className="mt-2 flex items-center gap-2">
+                  <Select className="flex-1" value={c.item_id} onChange={(e) => { const it = items.find((x) => x.id === e.target.value); setDraft({ ...draft, combo: (draft.combo ?? []).map((x, j) => (j === i ? { ...x, item_id: e.target.value, name: it?.name ?? x.name } : x)) }); }}>
+                    {items.filter((x) => x.id !== draft.id && !x.combo?.length).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  </Select>
+                  <Input className="w-20" type="number" min="1" step="1" value={c.qty || ""} onChange={(e) => setDraft({ ...draft, combo: (draft.combo ?? []).map((x, j) => (j === i ? { ...x, qty: Number(e.target.value) || 0 } : x)) })} aria-label="Quantity" />
+                  <button type="button" onClick={() => setDraft({ ...draft, combo: (draft.combo ?? []).filter((_, j) => j !== i) })} className="rounded-lg p-2 text-ink/35 hover:text-red-500" aria-label="Remove"><X className="size-4" /></button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -146,5 +165,6 @@ export function cleanExtras(d: Partial<Item>): { patch: Partial<Item>; error: st
   }
   if (new Set(addons.map((g) => g.name.toLowerCase())).size !== addons.length) return { patch: {}, error: "Two add-on choices have the same name" };
   const recipe = (d.recipe ?? []).filter((r) => r.ingredient_id && r.qty > 0);
-  return { patch: { addons, recipe }, error: null };
+  const combo = (d.combo ?? []).filter((c) => c.item_id && c.item_id !== d.id && c.qty > 0).map((c) => ({ item_id: c.item_id, name: c.name, qty: Math.floor(c.qty) }));
+  return { patch: { addons, recipe, ...(combo.length || d.combo ? { combo } : {}) }, error: null };
 }

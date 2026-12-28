@@ -52,7 +52,7 @@ export default function CaptainPage() {
       return c.map((x, j) => (j === i ? { ...x, qty: Math.round((x.qty + l.qty) * 1000) / 1000 } : x));
     });
   }
-  const tap = (it: Item) => (needsPicker(it) ? setPick(it) : add(lineFor(it, variantsOf(it)[0])));
+  const tap = (it: Item) => (needsPicker(it) ? setPick(it) : add(lineFor(it, variantsOf(it)[0], [], store.settings ?? {})));
   const qty = (i: number, d: number) => setCart((c) => c.map((x, j) => (j === i ? { ...x, qty: x.qty + d } : x)).filter((x) => x.qty > 0));
 
   async function send() {
@@ -183,7 +183,7 @@ export default function CaptainPage() {
           </Button>
         </Card>
       </div>
-      <ItemPicker item={pick} onClose={() => setPick(null)} onAdd={add} />
+      <ItemPicker item={pick} onClose={() => setPick(null)} onAdd={add} settings={store.settings ?? {}} />
     </div>
   );
 }

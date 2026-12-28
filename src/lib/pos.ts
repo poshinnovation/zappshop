@@ -17,7 +17,10 @@ import type {
   AuditEntry,
   Coupon,
   Customer,
+  Expense,
   Feedback,
+  GiftCard,
+  MoneyIn,
   Ingredient,
   Invoice,
   Payment,
@@ -47,12 +50,15 @@ type Rows = {
   attendance: Attendance;
   tasks: Task;
   task_logs: TaskLog;
+  expenses: Expense;
+  gift_cards: GiftCard;
+  money_in: MoneyIn;
 };
 type Coll = keyof Rows;
 const TABLE: Record<Coll, string> = {
   staff: "store_staff", customers: "customers", coupons: "coupons", ingredients: "ingredients", vendors: "vendors", purchases: "purchases",
   stock_moves: "stock_moves", reservations: "reservations", feedback: "feedback", service_requests: "service_requests", audit_log: "audit_log", attendance: "attendance",
-  tasks: "tasks", task_logs: "task_logs",
+  tasks: "tasks", task_logs: "task_logs", expenses: "expenses", gift_cards: "gift_cards", money_in: "money_in",
 };
 const DATE_COL: Partial<Record<Coll, string>> = { reservations: "at", attendance: "clock_in" };
 
@@ -172,7 +178,7 @@ export const listAttendance = (storeId: string, from?: Date, to?: Date) => listR
 
 export async function listCustomers(storeId: string) {
   const rows = await listRows("customers", storeId, { limit: 20000 });
-  return num(rows, ["spent", "points", "due", "visits"]).sort((a, b) => (b.last_visit ?? "").localeCompare(a.last_visit ?? ""));
+  return num(rows, ["spent", "points", "due", "visits", "wallet"]).sort((a, b) => (b.last_visit ?? "").localeCompare(a.last_visit ?? ""));
 }
 export async function findCustomer(storeId: string, phone: string): Promise<Customer | null> {
   const p = normPhone(phone);
@@ -180,7 +186,7 @@ export async function findCustomer(storeId: string, phone: string): Promise<Cust
   if (IS_DEMO) return coll(load(), "customers").find((c) => c.store_id === storeId && c.phone === p) ?? null;
   const { data, error } = await supabase().from("customers").select("*").eq("store_id", storeId).eq("phone", p).maybeSingle();
   if (error) return null;
-  return data ? num([data as Customer], ["spent", "points", "due", "visits"])[0] : null;
+  return data ? num([data as Customer], ["spent", "points", "due", "visits", "wallet"])[0] : null;
 }
 export async function saveCustomer(row: Partial<Customer> & { store_id: string }) {
   const phone = normPhone(row.phone);
@@ -609,14 +615,17 @@ export async function tickTask(storeId: string, taskId: string, done: boolean) {
 /* The shop's own Razorpay + WhatsApp Business keys (owner only)       */
 /* ------------------------------------------------------------------ */
 
-export type ShopKeys = { rzp_key_id: string; rzp_key_secret: string; rzp_webhook_secret: string; wa_phone_id: string; wa_token: string; wa_template: string; wa_lang: string };
-const NO_KEYS: ShopKeys = { rzp_key_id: "", rzp_key_secret: "", rzp_webhook_secret: "", wa_phone_id: "", wa_token: "", wa_template: "", wa_lang: "en" };
+export type ShopKeys = { rzp_key_id: string; rzp_key_secret: string; rzp_webhook_secret: string; wa_phone_id: string; wa_token: string; wa_template: string; wa_lang: string; summary_phone: string };
+const NO_KEYS: ShopKeys = { rzp_key_id: "", rzp_key_secret: "", rzp_webhook_secret: "", wa_phone_id: "", wa_token: "", wa_template: "", wa_lang: "en", summary_phone: "" };
+const KEY_FIELDS = Object.keys(NO_KEYS) as (keyof ShopKeys)[];
 
 export async function getShopKeys(storeId: string): Promise<ShopKeys> {
   if (IS_DEMO) return { ...NO_KEYS, ...(load().secrets?.[storeId] ?? {}) } as ShopKeys;
-  const { data, error } = await supabase().from("store_secrets").select("rzp_key_id, rzp_key_secret, rzp_webhook_secret, wa_phone_id, wa_token, wa_template, wa_lang").eq("store_id", storeId).maybeSingle();
+  // "*" so this still works before 017 adds summary_phone.
+  const { data, error } = await supabase().from("store_secrets").select("*").eq("store_id", storeId).maybeSingle();
   fail(error);
-  return { ...NO_KEYS, ...((data ?? {}) as Partial<ShopKeys>) };
+  const row = (data ?? {}) as Record<string, unknown>;
+  return { ...NO_KEYS, ...Object.fromEntries(KEY_FIELDS.filter((k) => row[k] !== undefined && row[k] !== null).map((k) => [k, String(row[k])])) };
 }
 
 export async function saveShopKeys(storeId: string, keys: Partial<ShopKeys>) {
@@ -648,4 +657,156 @@ export async function sendWhatsappBill(invoiceId: string): Promise<void> {
   const res = await fetch("/api/whatsapp/bill", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token ?? ""}` }, body: JSON.stringify({ invoice_id: invoiceId }) });
   const j = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) throw new Error(j.error || "WhatsApp message not sent");
+}
+
+/* ------------------------------------------------------------------ */
+/* Expenses (profit & loss)                                            */
+/* ------------------------------------------------------------------ */
+
+const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export const EXPENSE_CATS = ["Rent", "Salaries", "Gas", "Electricity", "Groceries & supplies", "Repairs", "Marketing", "Transport", "Petty cash", "Other"];
+
+/** Expenses with day in [from, to) (local dates). */
+export async function listExpenses(storeId: string, from: Date, to: Date): Promise<Expense[]> {
+  const a = dayOf(from), b = dayOf(to);
+  if (IS_DEMO) return coll(load(), "expenses").filter((e) => e.store_id === storeId && e.day >= a && e.day < b).sort((x, y) => y.day.localeCompare(x.day) || y.created_at.localeCompare(x.created_at));
+  const { data, error } = await supabase().from("expenses").select("*").eq("store_id", storeId).gte("day", a).lt("day", b).order("day", { ascending: false }).limit(5000);
+  fail(error);
+  return num((data ?? []) as Expense[], ["amount"]);
+}
+export async function saveExpense(row: Partial<Expense> & { store_id: string }) {
+  if (!(Number(row.amount) > 0)) throw new Error("Enter the amount");
+  return saveRow("expenses", { day: today(), category: "Other", mode: "cash", note: "", ...(IS_DEMO && !row.id ? { staff_name: demoActor(load(), row.store_id) } : {}), ...row, amount: Number(row.amount) });
+}
+export const deleteExpense = (id: string) => deleteRow("expenses", id);
+
+/* ------------------------------------------------------------------ */
+/* Wallet, gift cards, memberships                                     */
+/* ------------------------------------------------------------------ */
+
+type SellMode = "cash" | "upi" | "card";
+
+function demoCustomer(db: DemoDB, storeId: string, phone: string, name: string): Customer {
+  db.customers = db.customers ?? [];
+  let c = db.customers.find((x) => x.store_id === storeId && x.phone === phone);
+  if (!c) {
+    c = { id: uid(), store_id: storeId, phone, name, email: "", birthday: null, gstin: "", notes: "", visits: 0, spent: 0, points: 0, due: 0, wallet: 0, last_visit: null, created_at: new Date().toISOString() };
+    db.customers.push(c);
+  }
+  if (!c.name && name) c.name = name;
+  return c;
+}
+function demoMoneyIn(db: DemoDB, row: Omit<MoneyIn, "id" | "created_at" | "staff_name">) {
+  db.money_in = db.money_in ?? [];
+  db.money_in.push({ ...row, id: uid(), staff_name: demoActor(db, row.store_id), created_at: new Date().toISOString() });
+}
+
+/** Add money to a customer's wallet (negative = refund, owner only). Returns the new balance. */
+export async function walletTopup(storeId: string, phone: string, name: string, amount: number, mode: SellMode, note = ""): Promise<number> {
+  const p = normPhone(phone);
+  if (p.length !== 10) throw new Error("Enter the customer's 10-digit mobile number.");
+  if (!amount) throw new Error("Enter an amount.");
+  if (IS_DEMO) {
+    return mutate((db) => {
+      const c = demoCustomer(db, storeId, p, name.trim());
+      if ((c.wallet ?? 0) + amount < 0) throw new Error(`The wallet has only ₹${c.wallet ?? 0}.`);
+      c.wallet = Math.round(((c.wallet ?? 0) + amount) * 100) / 100;
+      demoMoneyIn(db, { store_id: storeId, kind: amount > 0 ? "wallet_topup" : "wallet_refund", amount, mode, customer_phone: p, customer_name: c.name, ref: "", note });
+      return c.wallet;
+    });
+  }
+  const { data, error } = await supabase().rpc("wallet_topup", { p_store: storeId, p_phone: p, p_name: name.trim(), p_amount: amount, p_mode: mode, p_note: note });
+  fail(error);
+  return Number(data ?? 0);
+}
+
+export const listGiftCards = (storeId: string) => listRows("gift_cards", storeId, { limit: 5000 }).then((r) => num(r, ["initial", "balance"]));
+
+/** Sell a gift card; returns its code. */
+export async function issueGiftCard(storeId: string, o: { amount: number; mode: SellMode; name?: string; phone?: string; days?: number }): Promise<string> {
+  if (!(o.amount > 0)) throw new Error("Enter the gift card amount.");
+  if (IS_DEMO) {
+    return mutate((db) => {
+      db.gift_cards = db.gift_cards ?? [];
+      const code = "GC" + Array.from({ length: 8 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
+      db.gift_cards.push({ id: uid(), store_id: storeId, code, initial: o.amount, balance: o.amount, name: o.name ?? "", phone: normPhone(o.phone), expires_at: o.days ? new Date(Date.now() + o.days * 864e5).toISOString() : null, active: true, created_at: new Date().toISOString() });
+      demoMoneyIn(db, { store_id: storeId, kind: "gift_card", amount: o.amount, mode: o.mode, customer_phone: normPhone(o.phone), customer_name: o.name ?? "", ref: code, note: "" });
+      return code;
+    });
+  }
+  const { data, error } = await supabase().rpc("gift_card_issue", { p_store: storeId, p_amount: o.amount, p_mode: o.mode, p_name: o.name ?? "", p_phone: o.phone ?? "", p_days: o.days ?? 365 });
+  fail(error);
+  return String(data);
+}
+
+/** A gift card by code (null = no such card). */
+export async function findGiftCard(storeId: string, code: string): Promise<GiftCard | null> {
+  const c = code.trim().toUpperCase();
+  if (!c) return null;
+  if (IS_DEMO) return coll(load(), "gift_cards").find((g) => g.store_id === storeId && g.code.toUpperCase() === c) ?? null;
+  const { data, error } = await supabase().from("gift_cards").select("*").eq("store_id", storeId).ilike("code", c).maybeSingle();
+  fail(error);
+  return data ? num([data as GiftCard], ["initial", "balance"])[0] : null;
+}
+
+export async function setGiftCardActive(storeId: string, id: string, active: boolean) {
+  if (IS_DEMO) {
+    mutate((db) => { const g = (db.gift_cards ?? []).find((x) => x.id === id); if (g) g.active = active; });
+    return;
+  }
+  const { error } = await supabase().rpc("gift_card_set_active", { p_store: storeId, p_id: id, p_active: active });
+  fail(error);
+}
+
+/** Sell or renew a membership plan (Settings → Offers). Returns the new end date. */
+export async function sellMembership(storeId: string, phone: string, name: string, planId: string, mode: SellMode): Promise<string> {
+  const p = normPhone(phone);
+  if (p.length !== 10) throw new Error("Enter the customer's 10-digit mobile number.");
+  if (IS_DEMO) {
+    return mutate((db) => {
+      const plan = (db.stores.find((x) => x.id === storeId)?.settings?.memberships ?? []).find((x) => x.id === planId);
+      if (!plan) throw new Error("That membership plan no longer exists.");
+      const c = demoCustomer(db, storeId, p, name.trim());
+      const start = c.member_plan === plan.id && c.member_until && new Date(c.member_until).getTime() > Date.now() ? new Date(c.member_until).getTime() : Date.now();
+      c.member_plan = plan.id;
+      c.member_until = new Date(start + Math.max(1, plan.days) * 864e5).toISOString();
+      demoMoneyIn(db, { store_id: storeId, kind: "membership", amount: plan.price, mode, customer_phone: p, customer_name: c.name, ref: plan.name, note: "" });
+      return c.member_until;
+    });
+  }
+  const { data, error } = await supabase().rpc("membership_sell", { p_store: storeId, p_phone: p, p_name: name.trim(), p_plan: planId, p_mode: mode });
+  fail(error);
+  return String(data);
+}
+
+export const listMoneyIn = (storeId: string, from?: Date, to?: Date) => listRows("money_in", storeId, { from, to }).then((r) => num(r, ["amount"]));
+
+/* ------------------------------------------------------------------ */
+/* WhatsApp campaigns (shop's own WhatsApp Business)                   */
+/* ------------------------------------------------------------------ */
+
+/** Send an approved Meta template to up to 50 customers. {{1}} = the customer's name when withName. */
+export async function sendCampaign(storeId: string, o: { template: string; lang: string; withName: boolean; to: { phone: string; name: string }[] }): Promise<{ sent: number; failed: { phone: string; error: string }[] }> {
+  if (IS_DEMO) throw new Error("WhatsApp sending needs the live database (not available in demo mode).");
+  const token = (await supabase().auth.getSession()).data.session?.access_token;
+  const res = await fetch("/api/whatsapp/campaign", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token ?? ""}` }, body: JSON.stringify({ store_id: storeId, ...o }) });
+  const j = (await res.json().catch(() => ({}))) as { sent?: number; failed?: { phone: string; error: string }[]; error?: string };
+  if (!res.ok) throw new Error(j.error || "Messages not sent");
+  return { sent: j.sent ?? 0, failed: j.failed ?? [] };
+}
+
+/** Order id → aggregator order id and our order number (for payout matching). */
+export async function orderRefs(storeId: string, from: Date, to: Date): Promise<Record<string, { ext: string; number: number }>> {
+  if (IS_DEMO) {
+    return Object.fromEntries(load().orders.filter((o) => o.store_id === storeId && o.created_at >= from.toISOString() && o.created_at < to.toISOString()).map((o) => [o.id, { ext: o.external_id ?? "", number: o.number }]));
+  }
+  const out: Record<string, { ext: string; number: number }> = {};
+  for (let offset = 0; offset < 50000; offset += 1000) {
+    const { data, error } = await supabase().from("orders").select("id, number, external_id").eq("store_id", storeId).gte("created_at", from.toISOString()).lt("created_at", to.toISOString()).range(offset, offset + 999);
+    if (error && /external_id/.test(error.message)) break;
+    fail(error);
+    for (const o of (data ?? []) as { id: string; number: number; external_id: string | null }[]) out[o.id] = { ext: o.external_id ?? "", number: o.number };
+    if ((data ?? []).length < 1000) break;
+  }
+  return out;
 }

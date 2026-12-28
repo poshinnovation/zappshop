@@ -10,6 +10,8 @@ const SECRET = process.env.ZAPPSHOP_PAYMENT_SECRET ?? "";
 
 export const serverReady = () => !!SECRET;
 export const serverTag = (storeId: string) => createHmac("sha256", SECRET).update(`server|${storeId}`).digest("hex");
+/** For jobs over all shops (daily summary). */
+export const serverTagAll = () => createHmac("sha256", SECRET).update("server|all").digest("hex");
 
 export type ShopKeysServer = {
   rzp_key_id?: string;

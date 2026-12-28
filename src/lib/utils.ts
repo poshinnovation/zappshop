@@ -1,7 +1,8 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { computeBill } from "./gst";
-import type { ChosenAddon, Item, Line, PlanId, Variant } from "./types";
+import type { ChosenAddon, Item, Line, PlanId, Variant, StoreSettings } from "./types";
+import { priceNow } from "./pricing";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -138,10 +139,12 @@ export function priceLabel(it: Pick<Item, "price" | "variants">) {
 /** Same item + same size = same cart line. */
 export const lineKey = (l: Pick<Line, "item_id" | "variant" | "name" | "addons" | "note">) => `${l.item_id ?? l.name}::${l.variant ?? ""}::${(l.addons ?? []).map((a) => a.name).join("+")}::${l.note ?? ""}`;
 
-/** Cart line for an item, with the chosen size if any. */
-export function lineFor(it: Pick<Item, "id" | "name" | "price"> & Partial<Pick<Item, "tax_rate" | "hsn" | "unit" | "station">>, v?: Variant | null, addons: ChosenAddon[] = []): Line {
+/** Cart line for an item, with the chosen size if any. With the store's settings, happy-hour prices apply. */
+export function lineFor(it: Pick<Item, "id" | "name" | "price"> & Partial<Pick<Item, "tax_rate" | "hsn" | "unit" | "station" | "category_id" | "combo">>, v?: Variant | null, addons: ChosenAddon[] = [], settings?: StoreSettings): Line {
   const extra = addons.reduce((s, a) => s + (Number(a.price) || 0), 0);
   const base: Line = v ? { item_id: it.id, name: `${it.name} (${v.name})`, price: v.price, qty: 1, variant: v.name } : { item_id: it.id, name: it.name, price: it.price, qty: 1 };
+  if (settings) base.price = priceNow(settings, it, base.price);
+  if (it.combo?.length) base.combo = it.combo.map((c) => ({ name: c.name, qty: Number(c.qty) || 1 }));
   if (addons.length) {
     base.addons = addons;
     base.price = Math.round((base.price + extra) * 100) / 100;

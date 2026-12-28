@@ -5,7 +5,7 @@
  */
 
 import { dueOf, lineRate } from "./gst";
-import type { Category, Invoice, Item, Store } from "./types";
+import type { Category, Expense, Invoice, Item, Store } from "./types";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -237,7 +237,7 @@ const tallyDate = (iso: string) => { const d = new Date(iso); return `${d.getFul
  * Sundry Debtors (credit), Sales, Output CGST, Output SGST, Output IGST, Round Off, Discount.
  */
 export function tallyXml(bills: Invoice[], company: string) {
-  const ledger: Record<string, string> = { cash: "Cash", upi: "UPI", card: "Card", due: "Sundry Debtors", online: "Online Payments", mixed: "Cash" };
+  const ledger: Record<string, string> = { cash: "Cash", upi: "UPI", card: "Card", due: "Sundry Debtors", online: "Online Payments", mixed: "Cash", wallet: "Customer Advances", gift: "Gift Cards Outstanding" };
   const entry = (name: string, amount: number) => `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${esc(name)}</LEDGERNAME><ISDEEMEDPOSITIVE>${amount < 0 ? "Yes" : "No"}</ISDEEMEDPOSITIVE><AMOUNT>${r2(amount).toFixed(2)}</AMOUNT></ALLLEDGERENTRIES.LIST>`;
   const vouchers = sales(bills).map((b) => {
     const pays = b.payments?.length ? b.payments : [{ mode: b.payment_mode, amount: Number(b.total) }];
@@ -334,4 +334,88 @@ export function eInvoices(bills: Invoice[], store: Store, buyers: BuyerInfo[]) {
     };
   });
   return { docs, missing: [...new Set(missing)] };
+}
+
+/* ------------------------------------------------------------------ */
+/* Profit & loss, payout matching                                      */
+/* ------------------------------------------------------------------ */
+
+/** Profit & loss: sales before tax − cost of items − channel commission − expenses. */
+export function pnl(bills: Invoice[], items: Item[], expenses: Expense[]) {
+  const p = profit(bills, items);
+  const commission = r2(sales(bills).reduce((a, b) => a + Number(b.commission || 0), 0));
+  const cats = new Map<string, number>();
+  for (const e of expenses) cats.set(e.category || "Other", (cats.get(e.category || "Other") ?? 0) + Number(e.amount));
+  const byCat = [...cats.entries()].map(([label, amount]) => ({ label, amount: r2(amount) })).sort((a, b) => b.amount - a.amount);
+  const spent = r2(byCat.reduce((a, x) => a + x.amount, 0));
+  const net = r2(p.gross - commission - spent);
+  return { ...p, commission, expenses: spent, byCat, net, netMargin: p.revenue ? Math.round((net / p.revenue) * 1000) / 10 : 0 };
+}
+
+/** Simple CSV parser (quoted cells, commas, new lines). */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') q = false;
+      else cell += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((x) => x.some((c) => c.trim()));
+}
+
+/** Best guess of the order-id and payout columns of an aggregator payout file. */
+export function guessPayoutColumns(head: string[]) {
+  const h = head.map((x) => x.trim().toLowerCase());
+  const find = (tests: RegExp[]) => { for (const t of tests) { const i = h.findIndex((x) => t.test(x)); if (i >= 0) return i; } return -1; };
+  return {
+    ref: find([/order.?id/, /order.?no/, /order.?number/, /^order$/, /\bid\b/]),
+    amount: find([/net.?payout/, /payout/, /settle/, /net.?amount/, /net.?receiv/, /amount/]),
+  };
+}
+
+const keyOf = (s: string) => s.replace(/[^a-z0-9]/gi, "").toLowerCase();
+const money = (s: string) => Number(String(s).replace(/[₹,\s]/g, "").replace(/^\((.*)\)$/, "-$1")) || 0;
+
+export type PayoutMatch = { ref: string; bill: number | null; expected: number; paid: number; diff: number };
+
+/**
+ * Match an aggregator's payout file to this channel's bills.
+ * refs: order id → the aggregator's order id (and our order number) for bills made from orders.
+ */
+export function matchPayouts(rows: string[][], col: { ref: number; amount: number }, bills: Invoice[], channel: string, refs: Record<string, { ext: string; number: number }>) {
+  const mine = sales(bills).filter((b) => (b.source ?? "").toLowerCase() === channel.toLowerCase());
+  const byKey = new Map<string, Invoice>();
+  for (const b of mine) {
+    byKey.set(keyOf(String(b.number)), b);
+    for (const id of b.order_ids ?? []) {
+      const r = refs[id];
+      if (r?.ext) byKey.set(keyOf(r.ext), b);
+      if (r?.number) byKey.set(keyOf(String(r.number)), b);
+    }
+    for (const m of (b.note ?? "").match(/[A-Za-z0-9-]{5,}/g) ?? []) byKey.set(keyOf(m), b);
+  }
+  const used = new Set<string>();
+  const matched: PayoutMatch[] = [];
+  const unknown: PayoutMatch[] = [];
+  for (const r of rows) {
+    const ref = (r[col.ref] ?? "").trim();
+    if (!ref) continue;
+    const paid = r2(money(r[col.amount] ?? ""));
+    const b = byKey.get(keyOf(ref));
+    if (!b) { unknown.push({ ref, bill: null, expected: 0, paid, diff: paid }); continue; }
+    const expected = r2(Number(b.total) - Number(b.commission || 0));
+    used.add(b.id);
+    matched.push({ ref, bill: b.number, expected, paid, diff: r2(paid - expected) });
+  }
+  const missing = mine.filter((b) => !used.has(b.id)).map((b) => ({ ref: "", bill: b.number, expected: r2(Number(b.total) - Number(b.commission || 0)), paid: 0, diff: -r2(Number(b.total) - Number(b.commission || 0)) }));
+  const t = (xs: PayoutMatch[], k: "expected" | "paid") => r2(xs.reduce((a, x) => a + x[k], 0));
+  return { matched, unknown, missing, expected: t([...matched, ...missing], "expected"), paid: t([...matched, ...unknown], "paid"), short: matched.filter((m) => m.diff < -1) };
 }

@@ -5,10 +5,13 @@ import { ArrowRight, Bell, Copy, IndianRupee, Palette, QrCode, Receipt, Shopping
 import Link from "next/link";
 import { useCan, useStore } from "@/components/portal/StoreContext";
 import { QrImage, storeUrl } from "@/components/QR";
-import { Badge, Card, PageHeader, StatCard, toast } from "@/components/ui";
+import { Badge, Button, Card, errMsg, PageHeader, StatCard, toast } from "@/components/ui";
 import { listInvoices, listItems, listOrders, listTables } from "@/lib/api";
 import { dueOf } from "@/lib/gst";
-import { listDueBills, listReservations, listStaff } from "@/lib/pos";
+import { getShopKeys, listDueBills, listExpenses, listReservations, listStaff } from "@/lib/pos";
+import { MODE_LABEL } from "@/lib/bill-format";
+import { MessageCircle } from "lucide-react";
+import { useState } from "react";
 import { isOwner } from "@/components/portal/StoreContext";
 import { AlertTriangle, CalendarCheck, HandCoins } from "lucide-react";
 import { useAsync, useLive } from "@/lib/hooks";
@@ -73,6 +76,7 @@ export default function Overview() {
       <PageHeader
         title={`Good ${hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening"}, ${(me.full_name || "there").split(" ")[0]} 👋`}
         subtitle={`Here’s what’s happening at ${store.name} today.`}
+        actions={useCan()("reports") ? <SummaryButton /> : undefined}
       />
 
       {owner && setup.data && data && (() => {
@@ -212,4 +216,46 @@ export default function Overview() {
       </div>
     </div>
   );
+}
+
+/** Today's sales summary as a WhatsApp message (opens WhatsApp with it typed in). */
+function SummaryButton() {
+  const { store, access } = useStore();
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    setBusy(true);
+    try {
+      const from = new Date();
+      from.setHours(0, 0, 0, 0);
+      const to = new Date(from.getTime() + 864e5);
+      const [bills, exp, keys] = await Promise.all([
+        listInvoices(store.id, { from, to }),
+        listExpenses(store.id, from, to).catch(() => []),
+        access.role === "owner" ? getShopKeys(store.id).catch(() => null) : Promise.resolve(null),
+      ]);
+      const ok = bills.filter((b) => b.status !== "void");
+      const sales = ok.reduce((a, b) => a + b.total, 0);
+      const modes = new Map<string, number>();
+      for (const b of ok) for (const p of b.payments ?? []) modes.set(p.mode, (modes.get(p.mode) ?? 0) + p.amount);
+      const items = new Map<string, number>();
+      for (const b of ok) for (const l of b.lines) items.set(l.name, (items.get(l.name) ?? 0) + l.qty);
+      const top = [...items.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, q]) => `${n} ×${q}`).join(", ");
+      const spent = exp.reduce((a, e) => a + e.amount, 0);
+      const text = [
+        `*${store.name}*: ${from.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`,
+        `Sales: ${inr(sales)} (${ok.length} bills${ok.length ? `, avg ${inr(sales / ok.length)}` : ""})`,
+        [...modes.entries()].filter(([, v]) => v > 0).map(([k, v]) => `${MODE_LABEL[k] ?? k} ${inr(v)}`).join(" · "),
+        bills.length > ok.length ? `Voided: ${bills.length - ok.length}` : "",
+        spent ? `Expenses: ${inr(spent)}` : "",
+        top ? `Top: ${top}` : "",
+      ].filter(Boolean).join("\n");
+      const to10 = (keys?.summary_phone || store.phone || "").replace(/\D/g, "").slice(-10);
+      window.open(`https://wa.me/${to10.length === 10 ? "91" + to10 : ""}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <Button variant="secondary" onClick={go} loading={busy} data-testid="today-summary"><MessageCircle className="size-4" /> Today’s summary</Button>;
 }

@@ -380,6 +380,7 @@ function Board({ k, onOut }: { k: KitchenSession; onOut: (reason?: string) => vo
                               <b className="min-w-8 text-zpink">{l.qty}{l.unit && l.unit !== "pcs" ? l.unit : "×"}</b>
                               <span>{l.name}
                                 {l.addons?.length ? <span className="block text-sm text-white/60">+ {l.addons.map((a) => a.name).join(", ")}</span> : null}
+                                {l.combo?.length ? <span className="block text-sm text-white/60">{l.combo.map((c) => `${c.qty > 1 ? c.qty + "× " : ""}${c.name}`).join(", ")}</span> : null}
                                 {l.note ? <span className="block text-sm font-semibold text-amber-200">“{l.note}”</span> : null}
                               </span>
                             </li>

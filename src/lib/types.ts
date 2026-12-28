@@ -168,7 +168,11 @@ export type Item = {
   station?: string;
   batch?: string;
   expiry?: string | null;
+  /** Combo / meal deal: the items inside (their stock is used when the combo sells). */
+  combo?: ComboPart[];
 };
+
+export type ComboPart = { item_id: string; name: string; qty: number };
 
 export type AddonOption = { name: string; price: number };
 /** A choice on an item: "Extra toppings" (pick up to 3) or "Spice level" (pick 1). */
@@ -199,6 +203,8 @@ export type Line = {
   station?: string;
   /** Cooking note for this dish. */
   note?: string;
+  /** What a combo contains (shown on kitchen tickets). */
+  combo?: { name: string; qty: number }[];
 };
 
 export type OrderStatus = "new" | "preparing" | "ready" | "served" | "cancelled";
@@ -235,13 +241,16 @@ export type Order = {
   source?: string;
   /** Staff member who took the order (captain app). */
   staff_name?: string;
+  /** The aggregator's own order id (orders from the API). */
+  external_id?: string | null;
   created_at: string;
 };
 
 /** cash / upi / card; mixed = several methods (see payments); due = on credit (khata); online = paid to an aggregator. */
-export type PaymentMode = "cash" | "upi" | "card" | "mixed" | "due" | "online";
-export type PayMethod = "cash" | "upi" | "card" | "due" | "online";
-export type Payment = { mode: PayMethod; amount: number };
+export type PaymentMode = "cash" | "upi" | "card" | "mixed" | "due" | "online" | "wallet" | "gift";
+/** wallet = the customer's prepaid balance; gift = a gift card (ref = its code). */
+export type PayMethod = "cash" | "upi" | "card" | "due" | "online" | "wallet" | "gift";
+export type Payment = { mode: PayMethod; amount: number; ref?: string };
 export type TaxSlab = { rate: number; taxable: number; tax: number };
 export type InvoiceStatus = "paid" | "due" | "void";
 
@@ -339,7 +348,21 @@ export type StoreSettings = {
   onlinePay?: boolean;
   /** Send the bill on WhatsApp automatically (shop's WhatsApp Business account). */
   waAuto?: boolean;
+  /** Time-based discounts (happy hours). */
+  happyHours?: HappyHour[];
+  /** Menu timings: a category is only served between these times (category id → window). */
+  catHours?: Record<string, { from: string; to: string }>;
+  /** Membership plans customers can buy. */
+  memberships?: MembershipPlan[];
+  /** Google review link: happy customers (4–5★) are asked to review the shop there. */
+  googleReview?: string;
+  /** Daily sales summary to the owner on WhatsApp (shop's WhatsApp Business). The number is kept privately (store_secrets.summary_phone). */
+  dailySummary?: { on: boolean; template: string };
 };
+
+/** days: 0 = Sunday … 6 = Saturday (empty = every day); from/to "HH:MM"; cats empty = whole menu. */
+export type HappyHour = { id: string; name: string; days: number[]; from: string; to: string; pct: number; cats: string[]; active: boolean };
+export type MembershipPlan = { id: string; name: string; price: number; days: number; discount: number };
 
 /* ------------------------------------------------------------------ */
 /* Staff, customers, inventory, reservations…                          */
@@ -381,6 +404,11 @@ export type Customer = {
   points: number;
   /** Money the customer owes (bills on credit). */
   due: number;
+  /** Prepaid money kept with the shop. */
+  wallet?: number;
+  /** Membership plan id and end date. */
+  member_plan?: string;
+  member_until?: string | null;
   last_visit: string | null;
   created_at: string;
 };
@@ -426,6 +454,10 @@ export type Reservation = {
   duration?: number;
   created_at: string;
 };
+
+export type Expense = { id: string; store_id: string; day: string; category: string; amount: number; mode: string; note: string; staff_name: string; created_at: string };
+export type GiftCard = { id: string; store_id: string; code: string; initial: number; balance: number; name: string; phone: string; expires_at: string | null; active: boolean; created_at: string };
+export type MoneyIn = { id: string; store_id: string; kind: "wallet_topup" | "wallet_refund" | "gift_card" | "membership"; amount: number; mode: string; customer_phone: string; customer_name: string; ref: string; note: string; staff_name: string; created_at: string };
 
 export type Feedback = { id: string; store_id: string; rating: number; comment: string; name: string; phone: string; order_number: number | null; created_at: string };
 

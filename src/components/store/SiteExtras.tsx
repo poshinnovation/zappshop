@@ -144,7 +144,19 @@ export function FeedbackBox({ store, theme, gradient, orderId }: { store: Store;
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
   const [state, setState] = useState<"" | "busy" | "done">("");
-  if (state === "done") return <p className="mt-6 text-sm font-semibold" data-testid="feedback-done">Thanks for your feedback 💛</p>;
+  if (state === "done") {
+    const review = store.settings?.googleReview;
+    return (
+      <div className="mt-6 space-y-3" data-testid="feedback-done">
+        <p className="text-sm font-semibold">Thanks for your feedback 💛</p>
+        {review && rating >= 4 && (
+          <a href={review} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-white" style={{ background: gradient }} data-testid="google-review-link">
+            <Star className="size-4 fill-white" /> Share it on Google
+          </a>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="mt-6 rounded-2xl p-4 text-sm" style={{ background: theme.surface, boxShadow: `0 0 0 1px ${theme.border}` }} data-testid="feedback">
       <p className="font-semibold">How was everything?</p>

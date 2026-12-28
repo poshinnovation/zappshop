@@ -8,6 +8,7 @@
  */
 
 import { IS_DEMO } from "./config";
+import { catOpen, priceNow } from "./pricing";
 import { defaultDesign } from "./seed";
 import { supabase } from "./supabase";
 import type {
@@ -33,7 +34,7 @@ import type {
 } from "./types";
 import { cleanLines, fileToDataUrl, slugify, uid, variantsOf } from "./utils";
 
-import { CHANGE_EVENT, DB_KEY, demoActor, demoAudit, demoInvoiceEffects, demoUserId, IMPERSONATE_KEY, load, mutate, normPhone, SESSION_KEY } from "./demo-db";
+import { CHANGE_EVENT, DB_KEY, demoActor, demoAudit, demoCheckPrepaid, demoInvoiceEffects, demoUserId, IMPERSONATE_KEY, load, mutate, normPhone, SESSION_KEY } from "./demo-db";
 import { computeBill, isLoose, settingsOf } from "./gst";
 import { OWNER_ACCESS } from "./perms";
 
@@ -421,7 +422,7 @@ export async function saveItem(row: Partial<Item> & { store_id: string }): Promi
     return await upsert("items", clean);
   } catch (e) {
     const msg = String((e as Error).message);
-    if (/tax_rate|hsn|barcode|track_stock|addons|recipe|station|column/i.test(msg) && !/variants/i.test(msg)) throw new Error(DB_UPDATE);
+    if (/tax_rate|hsn|barcode|track_stock|addons|recipe|station|combo|column/i.test(msg) && !/variants/i.test(msg)) throw new Error(DB_UPDATE);
     // Database not updated yet (006_item_sizes.sql): save without sizes if there are none.
     if (!sizes.length && /variants/i.test(msg)) {
       const { variants: _v, ...rest } = clean;
@@ -596,6 +597,7 @@ export async function placeOrder(input: {
         const open = mine.some((o) => o.payment_status !== "paid" && o.status !== "cancelled");
         if (finished && !open) throw new Error(VISIT_ENDED);
       }
+      const me = db.profiles.find((p) => p.id === demoUserId());
       const lines = input.lines.map((l) => {
         const item = db.items.find((i) => i.id === l.item_id);
         if (!item) return l;
@@ -611,6 +613,8 @@ export async function placeOrder(input: {
           name = `${item.name} (${v.name})`;
           variant = v.name;
         }
+        if (!me && !catOpen(settingsOf(store), item.category_id)) throw new Error(`${item.name} is not being served right now.`);
+        price = priceNow(settingsOf(store), item, price);
         const chosen: ChosenAddon[] = [];
         for (const a of l.addons ?? []) {
           const g = (item.addons ?? []).find((x) => x.name === a.group);
@@ -631,13 +635,13 @@ export async function placeOrder(input: {
         if (item.hsn) out.hsn = item.hsn;
         if (item.unit && item.unit !== "pcs") out.unit = item.unit;
         if (item.station) out.station = item.station;
+        if (item.combo?.length) out.combo = item.combo.map((c) => ({ name: c.name, qty: Number(c.qty) || 1 }));
         if (l.note?.trim()) out.note = l.note.trim().slice(0, 100);
         return out;
       });
       const b = computeBill({ lines, taxRate: store.tax_rate, inclusive: !!settingsOf(store).taxInclusive });
       const number = Math.max(100, ...db.orders.filter((o) => o.store_id === store.id).map((o) => o.number)) + 1;
       const id = uid();
-      const me = db.profiles.find((p) => p.id === demoUserId());
       db.orders.push({
         id, store_id: store.id, number, table_label: input.tableLabel, customer_name: input.customerName,
         customer_phone: input.customerPhone, note: input.note, lines, subtotal: b.subtotal, tax: b.tax, total: b.total, status: "new", payment_status: "unpaid", payment_mode: null, paid_at: null, created_at: new Date().toISOString(), visit_id: input.visit ?? null,
@@ -958,7 +962,7 @@ export function normInvoice(i: Invoice): Invoice {
     service_charge: n(i.service_charge), packaging: n(i.packaging), delivery_charge: n(i.delivery_charge), round_off: n(i.round_off),
     cgst: n(i.cgst), sgst: n(i.sgst), igst: n(i.igst), commission: n(i.commission), points_earned: n(i.points_earned), points_redeemed: n(i.points_redeemed),
     tax_breakup: (i.tax_breakup ?? []).map((t) => ({ rate: n(t.rate), taxable: n(t.taxable), tax: n(t.tax) })),
-    payments: (i.payments?.length ? i.payments : [{ mode: (["cash", "upi", "card", "due", "online"].includes(i.payment_mode) ? i.payment_mode : "cash") as PayMethod, amount: n(i.total) }]).map((p) => ({ mode: p.mode, amount: n(p.amount) })),
+    payments: (i.payments?.length ? i.payments : [{ mode: (["cash", "upi", "card", "due", "online"].includes(i.payment_mode) ? i.payment_mode : "cash") as PayMethod, amount: n(i.total) }]).map((p) => ({ mode: p.mode, amount: n(p.amount), ...(p.ref ? { ref: p.ref } : {}) })),
     status: i.status ?? "paid",
     hidden: !!i.hidden,
   };
@@ -1022,6 +1026,7 @@ export async function saveBills(storeId: string, bills: BillDraft[], orderIds: s
           const c = (db.customers ?? []).find((x) => x.store_id === storeId && x.phone === normPhone(b.customer_phone));
           if (!c || c.points < b.points_redeemed) throw new Error("The customer doesn't have enough loyalty points.");
         }
+        demoCheckPrepaid(db, storeId, b.customer_phone, payments);
         const number = Math.max(1000, ...db.invoices.filter((i) => i.store_id === storeId).map((i) => i.number)) + 1;
         const inv: Invoice = {
           ...b, id: uid(), store_id: storeId, number, payments, status: due > 0 ? "due" : "paid", points_earned, hidden: false, voided_at: null, void_reason: "",

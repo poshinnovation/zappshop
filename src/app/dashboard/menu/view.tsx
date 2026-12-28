@@ -334,7 +334,7 @@ export default function MenuPage() {
             </div>
 
             <Field label="Description"><Textarea value={draft.description ?? ""} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="What makes it special?" /></Field>
-            <ItemExtras draft={draft} setDraft={(d) => setDraft({ ...draft, ...d })} store={store} ingredients={data?.ingredients ?? []} />
+            <ItemExtras draft={draft} setDraft={(d) => setDraft({ ...draft, ...d })} store={store} ingredients={data?.ingredients ?? []} items={items} />
             <div className="flex flex-wrap items-center gap-5">
               <Toggle checked={draft.available ?? true} onChange={(v) => setDraft({ ...draft, available: v })} label="Available" />
               <Select className="h-9 w-40" value={draft.is_veg === null || draft.is_veg === undefined ? "" : draft.is_veg ? "veg" : "non"} onChange={(e) => setDraft({ ...draft, is_veg: e.target.value === "" ? null : e.target.value === "veg" })}>

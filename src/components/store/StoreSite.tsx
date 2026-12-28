@@ -2,10 +2,11 @@
 
 import { AnimatePresence, motion, useScroll, useTransform } from "framer-motion";
 import { BellRing, CheckCircle2, ChefHat, ChevronDown, QrCode, Heart, ChevronLeft, ChevronRight, Clock, List, Loader2, MapPin, Minus, Phone, Plus, ShoppingBag, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { placeOrder, VISIT_ENDED } from "@/lib/api";
 import type { Category, Item, Line, SectionId, Store, ThemeId, Variant } from "@/lib/types";
 import { activePlan, cn, inr, lineFor, lineKey, spotFor, uid, variantsOf } from "@/lib/utils";
+import { catOpen, fmt, happyNow } from "@/lib/pricing";
 import { ItemPicker } from "@/components/pos/ItemPicker";
 import { isLoose, settingsOf, storeBill } from "@/lib/gst";
 import type { OrderType } from "@/lib/types";
@@ -129,8 +130,10 @@ export function StoreSite({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visitDone, visit]);
 
-  const visibleItems = items.filter((i) => i.available || preview);
-  const cats = useMemo(() => categories.filter((c) => visibleItems.some((i) => i.category_id === c.id)), [categories, visibleItems]);
+  // Menu timings: categories served only at certain times are hidden outside them.
+  const visibleItems = items.filter((i) => (i.available || preview) && (preview || catOpen(ss, i.category_id)));
+  const happy = happyNow(ss);
+  const cats = categories.filter((c) => visibleItems.some((i) => i.category_id === c.id));
   const uncategorised = visibleItems.filter((i) => !i.category_id);
   const allGroups = [
     ...cats.map((c) => ({ id: c.id, name: c.name, items: visibleItems.filter((i) => i.category_id === c.id) })),
@@ -216,7 +219,7 @@ export function StoreSite({
 
   /** Add or remove one of an item (in a given size, if it has sizes). */
   function addToCart(it: Item, delta: number, v?: Variant | null) {
-    const line = lineFor(it, v);
+    const line = lineFor(it, v, [], ss);
     const key = lineKey(line);
     setCart((c) => {
       const ex = c.find((l) => lineKey(l) === key);
@@ -743,6 +746,11 @@ export function StoreSite({
     ),
     menu: (
       <section key="menu" className="mx-auto max-w-3xl px-4 py-6">
+        {happy && (
+          <p className="mb-4 rounded-2xl px-4 py-3 text-sm font-bold text-white shadow-sm" style={{ background: gradient }} data-testid="happy-banner">
+            🎉 {happy.name}: {happy.pct}% off{happy.cats.length ? " selected dishes" : ""} till {fmt(happy.to)}. Prices drop in your cart.
+          </p>
+        )}
         {menuBody}
       </section>
     ),
@@ -860,7 +868,7 @@ export function StoreSite({
         </button>
       )}
       <BookTable store={store} theme={t} gradient={gradient} open={booking} onClose={() => setBooking(false)} services={store.business_type === "salon" ? items.filter((i) => i.available).map((i) => ({ name: i.name, price: i.price })) : []} />
-      <ItemPicker item={pick} onClose={() => setPick(null)} onAdd={(l) => setCart((c) => { const k = lineKey(l); const ex = c.find((x) => lineKey(x) === k && x.price === l.price); return ex ? c.map((x) => (x === ex ? { ...x, qty: Math.round((x.qty + l.qty) * 1000) / 1000 } : x)) : [...c, l]; })} accent={d.primary} />
+      <ItemPicker item={pick} onClose={() => setPick(null)} onAdd={(l) => setCart((c) => { const k = lineKey(l); const ex = c.find((x) => lineKey(x) === k && x.price === l.price); return ex ? c.map((x) => (x === ex ? { ...x, qty: Math.round((x.qty + l.qty) * 1000) / 1000 } : x)) : [...c, l]; })} accent={d.primary} settings={ss} />
       {!kiosk && tracker.orders.length > 0 && !checkout && placed === null && !trackOpen && (
         <div className={cn("sticky z-20 mx-auto max-w-3xl px-4", count > 0 ? "bottom-24" : "bottom-4")}>
           <motion.button

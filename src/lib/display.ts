@@ -26,12 +26,20 @@ export function openDisplayLink(storeId: string, onMessage?: Listener) {
       remote = null;
     }
   }
+  let closed = false;
   return {
     send(msg: unknown) {
-      local?.postMessage(msg);
+      if (closed) return;
+      try {
+        local?.postMessage(msg);
+      } catch {
+        /* channel already closed (page leaving) */
+      }
       if (remote && ready) remote.send({ type: "broadcast", event: "bill", payload: msg }).catch(() => {});
     },
     close() {
+      if (closed) return;
+      closed = true;
       local?.close();
       if (remote) supabase().removeChannel(remote);
     },

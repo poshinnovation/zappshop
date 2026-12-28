@@ -1,14 +1,15 @@
 "use client";
 
-import { Building2, Copy, CreditCard, KeyRound, MessageCircle, Plus, Receipt, SlidersHorizontal, Trash2, Webhook } from "lucide-react";
+import { Building2, Clock, Copy, CreditCard, KeyRound, MessageCircle, Plus, Receipt, SlidersHorizontal, Trash2, Webhook } from "lucide-react";
 import { useState } from "react";
 import { useStore } from "@/components/portal/StoreContext";
 import { Button, Card, CardFooter, CardHeader, errMsg, Field, Input, Select, Textarea, toast, Toggle } from "@/components/ui";
-import { createStore, setCurrentStore, updateStore } from "@/lib/api";
+import { createStore, listCategories, setCurrentStore, updateStore } from "@/lib/api";
+import { DAYS } from "@/lib/pricing";
 import { GST_RATES, isGstin } from "@/lib/gst";
 import { useAsync } from "@/lib/hooks";
 import { copyMenu, getSecrets, getShopKeys, newApiKey, revokeApiKey, saveShopKeys, saveWebhook, type ShopKeys } from "@/lib/pos";
-import type { BusinessType, OrderSource, StoreSettings } from "@/lib/types";
+import type { BusinessType, HappyHour, MembershipPlan, OrderSource, StoreSettings } from "@/lib/types";
 import { BUSINESS_TYPES, cn } from "@/lib/utils";
 
 const nOr = (s: string, d = 0) => (s.trim() === "" ? d : Number(s) || 0);
@@ -370,5 +371,137 @@ export function ConnectCard() {
       <CardFooter><Button onClick={() => save("wa")} loading={busy === "wa"}>Save WhatsApp</Button></CardFooter>
     </Card>
     </>
+  );
+}
+
+/** Happy hours, menu timings, membership plans, Google reviews and the daily WhatsApp summary. */
+export function OffersCard() {
+  const { store, refreshStore } = useStore();
+  const st = store.settings ?? {};
+  const cats = useAsync(() => listCategories(store.id), [store.id]);
+  const keys = useAsync(() => getShopKeys(store.id).catch(() => null), [store.id]);
+  const [hh, setHh] = useState<HappyHour[]>(st.happyHours ?? []);
+  const [hours, setHours] = useState<Record<string, { from: string; to: string }>>(st.catHours ?? {});
+  const [plans, setPlans] = useState<MembershipPlan[]>(st.memberships ?? []);
+  const [review, setReview] = useState(st.googleReview ?? "");
+  const [sum, setSum] = useState(st.dailySummary ?? { on: false, template: "" });
+  const [sumPhone, setSumPhone] = useState<string | null>(null);
+  const shownPhone = sumPhone ?? keys.data?.summary_phone ?? "";
+  const [saving, setSaving] = useState(false);
+  const newId = () => Math.random().toString(36).slice(2, 10);
+
+  async function save() {
+    if (review.trim() && !/^https:\/\//.test(review.trim())) return toast.error("The Google review link starts with https://");
+    if (sum.on && (shownPhone.replace(/\D/g, "").length < 10 || !sum.template.trim())) return toast.error("Daily summary: add your mobile number and the template name");
+    setSaving(true);
+    try {
+      const settings: StoreSettings = {
+        ...st,
+        happyHours: hh.filter((h) => h.pct > 0 && h.from && h.to).map((h) => ({ ...h, name: h.name.trim() || "Happy hour", pct: Math.min(90, Number(h.pct) || 0) })),
+        catHours: Object.fromEntries(Object.entries(hours).filter(([, w]) => w.from && w.to)),
+        memberships: plans.filter((p) => p.name.trim()).map((p) => ({ ...p, name: p.name.trim(), price: Number(p.price) || 0, days: Math.max(1, Number(p.days) || 30), discount: Math.min(50, Number(p.discount) || 0) })),
+        googleReview: review.trim(),
+        dailySummary: { on: sum.on, template: sum.template.trim() },
+      };
+      if (sumPhone !== null) await saveShopKeys(store.id, { summary_phone: sumPhone.replace(/\D/g, "").slice(-10) });
+      await updateStore(store.id, { settings });
+      await refreshStore();
+      toast.success("Offers saved");
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const setH = (i: number, x: Partial<HappyHour>) => setHh(hh.map((h, j) => (j === i ? { ...h, ...x } : h)));
+  const setP = (i: number, x: Partial<MembershipPlan>) => setPlans(plans.map((p, j) => (j === i ? { ...p, ...x } : p)));
+  const label = "text-xs font-bold uppercase tracking-wide text-ink/50";
+
+  return (
+    <Card data-testid="offers-card">
+      <CardHeader icon={<Clock />} title="Offers, timings & memberships" subtitle="Happy-hour prices, dishes served only at certain times, paid memberships, Google reviews and your daily sales message." />
+      <div className="space-y-6">
+        <section className="space-y-3">
+          <p className={label}>Happy hours (automatic discount)</p>
+          {hh.map((h, i) => (
+            <div key={h.id} className="space-y-2 rounded-2xl bg-mist/60 p-3" data-testid="happy-row">
+              <div className="flex flex-wrap items-end gap-2">
+                <Field label="Name" className="min-w-36 flex-1"><Input value={h.name} placeholder="Happy hour" onChange={(e) => setH(i, { name: e.target.value })} /></Field>
+                <Field label="From"><Input type="time" value={h.from} onChange={(e) => setH(i, { from: e.target.value })} /></Field>
+                <Field label="To"><Input type="time" value={h.to} onChange={(e) => setH(i, { to: e.target.value })} /></Field>
+                <Field label="% off"><Input className="w-20" type="number" min="1" max="90" value={h.pct || ""} onChange={(e) => setH(i, { pct: Number(e.target.value) })} data-testid="happy-pct" /></Field>
+                <button type="button" onClick={() => setHh(hh.filter((_, j) => j !== i))} className="mb-1 rounded-lg p-2 text-ink/35 hover:text-red-500" aria-label="Remove"><Trash2 className="size-4" /></button>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {DAYS.map((d, n) => (
+                  <button key={d} type="button" onClick={() => setH(i, { days: h.days.includes(n) ? h.days.filter((x) => x !== n) : [...h.days, n] })} className={cn("rounded-lg px-2 py-1 text-xs font-semibold", h.days.includes(n) ? "bg-zpurple text-white" : "bg-white text-ink/55 ring-1 ring-ink/10")}>{d}</button>
+                ))}
+                <span className="self-center pl-1 text-[11px] text-ink/45">{h.days.length ? "" : "Every day"}</span>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {(cats.data ?? []).map((c) => (
+                  <button key={c.id} type="button" onClick={() => setH(i, { cats: h.cats.includes(c.id) ? h.cats.filter((x) => x !== c.id) : [...h.cats, c.id] })} className={cn("rounded-lg px-2 py-1 text-xs font-semibold", h.cats.includes(c.id) ? "bg-ink text-white" : "bg-white text-ink/55 ring-1 ring-ink/10")}>{c.name}</button>
+                ))}
+                <span className="self-center pl-1 text-[11px] text-ink/45">{h.cats.length ? "" : "Whole menu"}</span>
+              </div>
+              <Toggle checked={h.active !== false} onChange={(v) => setH(i, { active: v })} label="On" />
+            </div>
+          ))}
+          <Button size="sm" variant="secondary" onClick={() => setHh([...hh, { id: newId(), name: "Happy hour", days: [], from: "16:00", to: "19:00", pct: 20, cats: [], active: true }])} data-testid="happy-add"><Plus className="size-4" /> Add happy hour</Button>
+          <p className="text-xs text-ink/50">Prices drop by themselves at these times: on the counter, the captain app and the QR menu.</p>
+        </section>
+
+        <section className="space-y-3">
+          <p className={label}>Menu timings</p>
+          <p className="text-xs text-ink/50">Set a time for a category to show it only then (e.g. Breakfast 7am–11am). Leave empty = all day.</p>
+          <div className="grid gap-2">
+            {(cats.data ?? []).map((c) => (
+              <div key={c.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-mist/60 px-3 py-2">
+                <span className="min-w-28 flex-1 truncate text-sm font-semibold">{c.name}</span>
+                <Input type="time" className="h-9 w-28" value={hours[c.id]?.from ?? ""} onChange={(e) => setHours({ ...hours, [c.id]: { from: e.target.value, to: hours[c.id]?.to ?? "" } })} aria-label={`${c.name} from`} />
+                <span className="text-xs text-ink/40">to</span>
+                <Input type="time" className="h-9 w-28" value={hours[c.id]?.to ?? ""} onChange={(e) => setHours({ ...hours, [c.id]: { from: hours[c.id]?.from ?? "", to: e.target.value } })} aria-label={`${c.name} to`} />
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="space-y-3">
+          <p className={label}>Membership plans</p>
+          {plans.map((p, i) => (
+            <div key={p.id} className="flex flex-wrap items-end gap-2 rounded-2xl bg-mist/60 p-3">
+              <Field label="Plan name" className="min-w-36 flex-1"><Input value={p.name} placeholder="Gold" onChange={(e) => setP(i, { name: e.target.value })} /></Field>
+              <Field label="Price ₹"><Input className="w-24" type="number" min="0" value={p.price || ""} onChange={(e) => setP(i, { price: Number(e.target.value) })} /></Field>
+              <Field label="Days"><Input className="w-20" type="number" min="1" value={p.days || ""} onChange={(e) => setP(i, { days: Number(e.target.value) })} /></Field>
+              <Field label="% off bills"><Input className="w-20" type="number" min="0" max="50" value={p.discount || ""} onChange={(e) => setP(i, { discount: Number(e.target.value) })} /></Field>
+              <button type="button" onClick={() => setPlans(plans.filter((_, j) => j !== i))} className="mb-1 rounded-lg p-2 text-ink/35 hover:text-red-500" aria-label="Remove"><Trash2 className="size-4" /></button>
+            </div>
+          ))}
+          <Button size="sm" variant="secondary" onClick={() => setPlans([...plans, { id: newId(), name: "", price: 999, days: 365, discount: 10 }])} data-testid="plan-add"><Plus className="size-4" /> Add plan</Button>
+          <p className="text-xs text-ink/50">Sell plans from Customers. Members get the discount on every bill by themselves.</p>
+        </section>
+
+        <section className="space-y-3">
+          <p className={label}>Google reviews</p>
+          <Field label="Your Google review link" hint="Google Business Profile → Ask for reviews → copy link. Customers who rate you 4–5★ are asked to post it on Google.">
+            <Input value={review} placeholder="https://g.page/r/…/review" onChange={(e) => setReview(e.target.value)} data-testid="google-review" />
+          </Field>
+        </section>
+
+        <section className="space-y-3">
+          <p className={label}>Daily sales summary on WhatsApp</p>
+          <Toggle checked={sum.on} onChange={(v) => setSum({ ...sum, on: v })} label="Send me the day's sales every night (about 11 pm)" />
+          {sum.on && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Your WhatsApp number" hint="Kept private"><Input type="tel" value={shownPhone} onChange={(e) => setSumPhone(e.target.value)} /></Field>
+              <Field label="Template name" hint="Utility template with 5 variables: shop, date, sales, bills, payments"><Input placeholder="daily_summary" value={sum.template} onChange={(e) => setSum({ ...sum, template: e.target.value })} /></Field>
+            </div>
+          )}
+          <p className="text-xs text-ink/50">Needs WhatsApp Business connected above. You can also send it any time from Overview → “Today’s summary”.</p>
+        </section>
+      </div>
+      <CardFooter><Button onClick={save} loading={saving} data-testid="offers-save">Save offers</Button></CardFooter>
+    </Card>
   );
 }

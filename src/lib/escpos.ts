@@ -310,7 +310,7 @@ export function kotBytes(
       const pic = textPicture(plain(name), "", width, { bold: true, big: true });
       if (pic) b.image(pic.bits, pic.w, pic.h);
     }
-    const extra = [l.addons?.map((a) => `+ ${a.name}`).join(", "), l.note ? `NOTE: ${l.note}` : ""].filter(Boolean).join("  ");
+    const extra = [l.combo?.map((c) => `${c.qty > 1 ? c.qty + "x " : ""}${c.name}`).join(", "), l.addons?.map((a) => `+ ${a.name}`).join(", "), l.note ? `NOTE: ${l.note}` : ""].filter(Boolean).join("  ");
     if (extra) {
       b.size(0);
       wrap(plain(extra), b.cols - 2).forEach((x) => smartRow(b, `  ${x}`, "", { bold: true }));

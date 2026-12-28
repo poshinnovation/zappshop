@@ -4,7 +4,7 @@ import { Minus, Plus } from "lucide-react";
 import { useState } from "react";
 import { Button, Input, Modal } from "@/components/ui";
 import { isLoose } from "@/lib/gst";
-import type { ChosenAddon, Item, Line, Variant } from "@/lib/types";
+import type { ChosenAddon, Item, Line, Variant, StoreSettings } from "@/lib/types";
 import { cn, inr, lineFor, variantsOf } from "@/lib/utils";
 
 /** Does tapping this item need a choice (size, add-ons, or a weight)? */
@@ -14,15 +14,15 @@ export const needsPicker = (it: Item) => variantsOf(it).length > 1 || (it.addons
  * Choose size, extras, quantity (or weight) and a note for one dish.
  * Used by Quick Bill, the captain app and the customer menu.
  */
-export function ItemPicker({ item, onClose, onAdd, accent = "#7e22ce", note = true }: { item: Item | null; onClose: () => void; onAdd: (line: Line) => void; accent?: string; note?: boolean }) {
+export function ItemPicker({ item, onClose, onAdd, accent = "#7e22ce", note = true, settings }: { item: Item | null; onClose: () => void; onAdd: (line: Line) => void; accent?: string; note?: boolean; settings?: StoreSettings }) {
   return (
     <Modal open={!!item} onClose={onClose} title={item ? item.name : ""}>
-      {item && <Picker key={item.id} item={item} onAdd={(l) => { onAdd(l); onClose(); }} accent={accent} withNote={note} />}
+      {item && <Picker key={item.id} item={item} onAdd={(l) => { onAdd(l); onClose(); }} accent={accent} withNote={note} settings={settings} />}
     </Modal>
   );
 }
 
-function Picker({ item, onAdd, accent, withNote }: { item: Item; onAdd: (l: Line) => void; accent: string; withNote: boolean }) {
+function Picker({ item, onAdd, accent, withNote, settings }: { item: Item; onAdd: (l: Line) => void; accent: string; withNote: boolean; settings?: StoreSettings }) {
   const sizes = variantsOf(item);
   const groups = (item.addons ?? []).filter((g) => g.options?.length);
   const loose = isLoose(item.unit);
@@ -55,7 +55,7 @@ function Picker({ item, onAdd, accent, withNote }: { item: Item; onAdd: (l: Line
       if (n < (g.min || 0)) return setErr(`Choose ${g.min > 1 ? `${g.min} in` : ""} ${g.name}`.replace(/\s+/g, " "));
     }
     if (!(q > 0)) return setErr(loose ? `Enter the ${item.unit}` : "Enter how many");
-    const line = lineFor(item, sizes.length ? size : null, chosen);
+    const line = lineFor(item, sizes.length ? size : null, chosen, settings);
     line.qty = loose ? Math.round(q * 1000) / 1000 : Math.max(1, Math.floor(q));
     if (text.trim()) line.note = text.trim().slice(0, 100);
     onAdd(line);

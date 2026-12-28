@@ -21,6 +21,9 @@ import type {
   StoreDesign,
   Task,
   TaskLog,
+  Expense,
+  GiftCard,
+  MoneyIn,
 } from "./types";
 import type { ShopKeys } from "./pos";
 
@@ -48,6 +51,9 @@ export type DemoDB = {
   attendance?: Attendance[];
   tasks?: Task[];
   task_logs?: TaskLog[];
+  expenses?: Expense[];
+  gift_cards?: GiftCard[];
+  money_in?: MoneyIn[];
   secrets?: Record<string, { api_key_hint: string; webhook_url: string; webhook_secret: string } & Partial<ShopKeys>>;
 };
 

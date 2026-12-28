@@ -55,6 +55,7 @@ export function demoUserId() {
 
 const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2));
 export const normPhone = (p: string | null | undefined) => (p ?? "").replace(/\D/g, "").slice(-10);
+export const paySum = (inv: Pick<Invoice, "payments">, mode: string) => (inv.payments ?? []).filter((p) => p.mode === mode).reduce((s, p) => s + Number(p.amount), 0);
 const dueOfPayments = (inv: Pick<Invoice, "payments">) => (inv.payments ?? []).filter((p) => p.mode === "due").reduce((s, p) => s + Number(p.amount), 0);
 
 /** Name of the person signed in (demo). */
@@ -91,16 +92,23 @@ export function demoStockMove(db: DemoDB, m: Omit<StockMove, "id" | "created_at"
 
 /** What a bill does to stock, the customer's account and coupons (sign -1 undoes it). */
 export function demoInvoiceEffects(db: DemoDB, inv: Invoice, sign: 1 | -1) {
-  for (const l of inv.lines ?? []) {
-    if (!l.item_id) continue;
-    const it = db.items.find((i) => i.id === l.item_id && i.store_id === inv.store_id);
-    if (!it) continue;
-    if (it.track_stock) demoStockMove(db, { store_id: inv.store_id, item_id: it.id, ingredient_id: null, qty: -sign * l.qty, reason: sign > 0 ? "sale" : "sale undone", ref: `Bill #${inv.number}` });
+  // Stock: the item, its recipe and (combos) each item inside.
+  const consume = (itemId: string, qty: number, depth: number) => {
+    const it = db.items.find((i) => i.id === itemId && i.store_id === inv.store_id);
+    if (!it) return;
+    if (it.track_stock) demoStockMove(db, { store_id: inv.store_id, item_id: it.id, ingredient_id: null, qty: -sign * qty, reason: sign > 0 ? "sale" : "sale undone", ref: `Bill #${inv.number}` });
     for (const r of it.recipe ?? []) {
       if ((db.ingredients ?? []).some((g) => g.id === r.ingredient_id && g.store_id === inv.store_id)) {
-        demoStockMove(db, { store_id: inv.store_id, item_id: null, ingredient_id: r.ingredient_id, qty: -sign * l.qty * Number(r.qty), reason: sign > 0 ? `used in ${it.name}` : `returned: ${it.name}`, ref: `Bill #${inv.number}` });
+        demoStockMove(db, { store_id: inv.store_id, item_id: null, ingredient_id: r.ingredient_id, qty: -sign * qty * Number(r.qty), reason: sign > 0 ? `used in ${it.name}` : `returned: ${it.name}`, ref: `Bill #${inv.number}` });
       }
     }
+    if (depth === 0) for (const c of it.combo ?? []) if (c.item_id) consume(c.item_id, qty * (Number(c.qty) || 1), 1);
+  };
+  for (const l of inv.lines ?? []) if (l.item_id) consume(l.item_id, l.qty, 0);
+  for (const p of inv.payments ?? []) {
+    if (p.mode !== "gift") continue;
+    const g = (db.gift_cards ?? []).find((x) => x.store_id === inv.store_id && x.code.toUpperCase() === (p.ref ?? "").toUpperCase());
+    if (g) g.balance = Math.max(0, Math.round((g.balance - sign * Number(p.amount)) * 100) / 100);
   }
   const phone = normPhone(inv.customer_phone);
   if (phone.length === 10) {
@@ -116,6 +124,7 @@ export function demoInvoiceEffects(db: DemoDB, inv: Invoice, sign: 1 | -1) {
     c.spent = Math.max(0, Math.round((c.spent + sign * inv.total) * 100) / 100);
     c.points = Math.max(0, c.points + sign * ((inv.points_earned ?? 0) - (inv.points_redeemed ?? 0)));
     c.due = Math.max(0, Math.round((c.due + sign * dueOfPayments(inv)) * 100) / 100);
+    c.wallet = Math.max(0, Math.round(((c.wallet ?? 0) - sign * paySum(inv, "wallet")) * 100) / 100);
     if (sign > 0) c.last_visit = inv.created_at;
   }
   if (inv.coupon_code) {
@@ -125,3 +134,20 @@ export function demoInvoiceEffects(db: DemoDB, inv: Invoice, sign: 1 | -1) {
 }
 
 export const demoGstRegistered = (db: DemoDB, storeId: string) => !!db.stores.find((s) => s.id === storeId)?.settings?.gstin?.trim();
+
+/** Wallet and gift card payments must be covered (same checks as the database). */
+export function demoCheckPrepaid(db: DemoDB, storeId: string, phone: string, payments: Invoice["payments"]) {
+  const w = paySum({ payments }, "wallet");
+  if (w > 0) {
+    if (normPhone(phone).length !== 10) throw new Error("Add the customer's mobile number to pay from their wallet.");
+    const c = (db.customers ?? []).find((x) => x.store_id === storeId && x.phone === normPhone(phone));
+    if ((c?.wallet ?? 0) + 0.005 < w) throw new Error(`The wallet has only ₹${c?.wallet ?? 0}.`);
+  }
+  for (const p of payments ?? []) {
+    if (p.mode !== "gift") continue;
+    const g = (db.gift_cards ?? []).find((x) => x.store_id === storeId && x.code.toUpperCase() === (p.ref ?? "").toUpperCase());
+    if (!g || !g.active) throw new Error(`Gift card ${p.ref ?? ""} is not valid.`);
+    if (g.expires_at && new Date(g.expires_at).getTime() < Date.now()) throw new Error(`Gift card ${g.code} has expired.`);
+    if (g.balance + 0.005 < p.amount) throw new Error(`Gift card ${g.code} has only ₹${g.balance}.`);
+  }
+}

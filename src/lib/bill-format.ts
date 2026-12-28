@@ -10,7 +10,7 @@ import { cleanLines, inr } from "./utils";
 
 export type Row = { label: string; value: string; bold?: boolean; muted?: boolean };
 
-export const MODE_LABEL: Record<string, string> = { cash: "Cash", upi: "UPI", card: "Card", due: "Credit (due)", online: "Online", mixed: "Split" };
+export const MODE_LABEL: Record<string, string> = { cash: "Cash", upi: "UPI", card: "Card", due: "Credit (due)", online: "Online", mixed: "Split", wallet: "Wallet", gift: "Gift card" };
 export const TYPE_LABEL: Record<string, string> = { dine_in: "Dine-in", takeaway: "Takeaway", delivery: "Delivery" };
 
 const pct = (n: number) => `${Math.round(n * 100) / 100}%`;

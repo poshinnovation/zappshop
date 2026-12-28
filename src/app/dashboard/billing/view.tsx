@@ -10,6 +10,7 @@ import { useStore } from "@/components/portal/StoreContext";
 import { PrinterChip } from "@/components/Printer";
 import { Receipt } from "@/components/Receipt";
 import { Badge, Button, Card, Input, Modal, PageHeader, toast } from "@/components/ui";
+import { fmt, happyNow } from "@/lib/pricing";
 import { listCategories, listItems } from "@/lib/api";
 import { isLoose, qtyLabel, settingsOf } from "@/lib/gst";
 import { useAsync } from "@/lib/hooks";
@@ -28,8 +29,12 @@ type Held = { id: string; name: string; lines: Line[]; at: string };
 function useDisplay(storeId: string) {
   const ch = useRef<ReturnType<typeof openDisplayLink> | null>(null);
   useEffect(() => {
-    ch.current = openDisplayLink(storeId);
-    return () => ch.current?.close();
+    const link = openDisplayLink(storeId);
+    ch.current = link;
+    return () => {
+      link.close();
+      if (ch.current === link) ch.current = null;
+    };
   }, [storeId]);
   return useCallback((msg: unknown) => ch.current?.send(msg), []);
 }
@@ -37,6 +42,7 @@ function useDisplay(storeId: string) {
 export default function BillingPage() {
   const { store } = useStore();
   const s = settingsOf(store);
+  const [happy] = useState(() => happyNow(s));
   const items = useAsync(() => cached(store.id, "items", () => listItems(store.id)), [store.id]);
   const cats = useAsync(() => cached(store.id, "categories", () => listCategories(store.id)), [store.id]);
   const { online, pending } = useOfflineSync(store.id, (n) => toast.success(`${n} offline bill${n > 1 ? "s" : ""} uploaded ✓`));
@@ -97,7 +103,7 @@ export default function BillingPage() {
   function tap(it: Item) {
     if (it.track_stock && Number(it.stock ?? 0) - (inBill.get(it.id) ?? 0) <= 0) toast.error(`${it.name}: no stock left (billing anyway)`);
     if (needsPicker(it)) setPick(it);
-    else add(lineFor(it, variantsOf(it)[0]));
+    else add(lineFor(it, variantsOf(it)[0], [], store.settings ?? {}));
   }
   function takeOne(it: Item) {
     setLines((ls) => {
@@ -211,6 +217,12 @@ export default function BillingPage() {
           </div>
         }
       />
+
+      {happy && (
+        <div className="mb-4 rounded-2xl bg-purple-50 px-3 py-2 text-sm font-semibold text-zpurple ring-1 ring-zpurple/20" data-testid="happy-pos">
+          🎉 {happy.name} on: {happy.pct}% off{happy.cats.length ? " selected categories" : ""} till {fmt(happy.to)}. Tiles show the normal price; the bill takes the discount.
+        </div>
+      )}
 
       {(!online || pending > 0) && (
         <div className="mb-4 flex items-center gap-2 rounded-2xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 ring-1 ring-amber-200" data-testid="offline-banner">
@@ -333,7 +345,7 @@ export default function BillingPage() {
       </AnimatePresence>
 
       {/* The panel is rendered twice (desktop card + phone sheet); only one is visible. */}
-      <ItemPicker item={pick} onClose={() => setPick(null)} onAdd={add} />
+      <ItemPicker item={pick} onClose={() => setPick(null)} onAdd={add} settings={store.settings ?? {}} />
 
       <Modal open={editQty !== null} onClose={() => setEditQty(null)} title="Quantity">
         {editQty !== null && lines[editQty] && (

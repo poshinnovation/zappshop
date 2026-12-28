@@ -1,35 +1,43 @@
 "use client";
 
-import { BarChart3, Download, FileCode2, IndianRupee, Percent, Receipt, TrendingUp } from "lucide-react";
+import { BarChart3, Download, FileCode2, IndianRupee, Percent, Plus, Receipt, Trash2, TrendingUp, Upload, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { DateRange, downloadCsv, downloadFile, fileDate, todayRange, type Range } from "@/components/portal/DateRange";
 import { useStore } from "@/components/portal/StoreContext";
-import { Button, Card, EmptyState, PageHeader, Spinner, StatCard, toast } from "@/components/ui";
+import { Button, Card, EmptyState, errMsg, Field, Input, Modal, PageHeader, Select, Spinner, StatCard, toast } from "@/components/ui";
 import { listCategories, listInvoices, listItems } from "@/lib/api";
 import { MODE_LABEL, TYPE_LABEL } from "@/lib/bill-format";
 import { gstRegistered, settingsOf } from "@/lib/gst";
 import { useAsync } from "@/lib/hooks";
-import { listCustomers } from "@/lib/pos";
+import { deleteExpense, EXPENSE_CATS, listCustomers, listExpenses, listMoneyIn, orderRefs, saveExpense } from "@/lib/pos";
+import type { Expense, Invoice, MoneyIn } from "@/lib/types";
 import * as R from "@/lib/reports";
 import { cn, inr } from "@/lib/utils";
 
-type Tab = "sales" | "items" | "gst" | "payments" | "staff" | "profit";
+type Tab = "sales" | "items" | "gst" | "payments" | "staff" | "profit" | "expenses" | "payouts";
 const TABS: { id: Tab; label: string }[] = [
   { id: "sales", label: "Sales" },
   { id: "items", label: "Items & categories" },
   { id: "gst", label: "GST" },
   { id: "payments", label: "Payments & channels" },
   { id: "staff", label: "Staff, discounts, voids" },
-  { id: "profit", label: "Profit" },
+  { id: "profit", label: "Profit & loss" },
+  { id: "expenses", label: "Expenses" },
+  { id: "payouts", label: "Swiggy / Zomato payouts" },
 ];
+/** Tabs that work without any bills in the period. */
+const NO_BILLS_OK: Tab[] = ["expenses", "payouts", "profit"];
 
 export default function ReportsPage() {
   const { store } = useStore();
   const [range, setRange] = useState<Range>(todayRange);
   const [tab, setTab] = useState<Tab>("sales");
   const data = useAsync(async () => {
-    const [bills, items, cats] = await Promise.all([listInvoices(store.id, { from: range.from, to: range.to }), listItems(store.id), listCategories(store.id)]);
-    return { bills, items, cats };
+    const [bills, items, cats, expenses, moneyIn] = await Promise.all([
+      listInvoices(store.id, { from: range.from, to: range.to }), listItems(store.id), listCategories(store.id),
+      listExpenses(store.id, range.from, range.to).catch(() => [] as Expense[]), listMoneyIn(store.id, range.from, range.to).catch(() => [] as MoneyIn[]),
+    ]);
+    return { bills, items, cats, expenses, moneyIn };
   }, [store.id, range.from.getTime(), range.to.getTime()]);
 
   const bills = useMemo(() => data.data?.bills ?? [], [data.data]);
@@ -68,7 +76,7 @@ export default function ReportsPage() {
 
       {data.loading && !data.data ? (
         <div className="grid place-items-center py-16"><Spinner /></div>
-      ) : !bills.length ? (
+      ) : !bills.length && !NO_BILLS_OK.includes(tab) ? (
         <EmptyState icon={<BarChart3 className="size-6" />} title="No bills in this period" text="Pick another date range." />
       ) : (
         <div className="space-y-4">
@@ -103,8 +111,14 @@ export default function ReportsPage() {
             <>
               <Section title="Payment modes" onCsv={() => downloadCsv(`payments_${fd}`, [["Mode", "Payments", "Amount"], ...R.byPayment(bills).map((r) => [MODE_LABEL[r.key] ?? r.key, r.count, r.amount])])}>
                 <SumTable rows={R.byPayment(bills).map((r) => ({ ...r, label: MODE_LABEL[r.key] ?? r.key }))} cols={["Mode", "Payments", "Amount"]} />
-                <p className="mt-2 text-xs text-ink/50">Cash in drawer for this period: <b>{inr(R.byPayment(bills).find((r) => r.key === "cash")?.amount ?? 0)}</b></p>
+                <p className="mt-2 text-xs text-ink/50">Cash in drawer for this period: <b>{inr((R.byPayment(bills).find((r) => r.key === "cash")?.amount ?? 0) + (data.data?.moneyIn ?? []).filter((m) => m.mode === "cash").reduce((a, m) => a + m.amount, 0) - (data.data?.expenses ?? []).filter((e) => e.mode === "cash").reduce((a, e) => a + e.amount, 0))}</b> (bills + cash top-ups and gift cards − cash expenses)</p>
               </Section>
+              {(data.data?.moneyIn ?? []).length > 0 && (
+                <Section title="Money in outside bills (wallet top-ups, gift cards, memberships)" onCsv={() => downloadCsv(`money_in_${fd}`, [["Time", "Type", "Customer", "Phone", "Ref", "Mode", "Amount", "By"], ...(data.data?.moneyIn ?? []).map((m) => [new Date(m.created_at).toLocaleString("en-IN"), MONEY_KIND[m.kind], m.customer_name, m.customer_phone, m.ref, m.mode, m.amount, m.staff_name])])}>
+                  <SumTable rows={Object.values((data.data?.moneyIn ?? []).reduce<Record<string, R.Sum>>((a, m) => { const k = m.kind; a[k] = a[k] ?? { key: k, label: MONEY_KIND[k], count: 0, qty: 0, amount: 0 }; a[k].count++; a[k].amount += m.amount; return a; }, {}))} cols={["Type", "Count", "Amount"]} />
+                  <p className="mt-2 text-xs text-ink/50">Wallet and gift card money becomes a sale when the customer spends it (it shows as “Wallet” / “Gift card” in payment modes).</p>
+                </Section>
+              )}
               <Section title="Channels (commission check)" onCsv={() => downloadCsv(`channels_${fd}`, [["Channel", "Bills", "Sales", "Commission", "You get"], ...R.byChannel(bills).map((r) => [r.label, r.count, r.amount, r.extra ?? 0, r.amount - (r.extra ?? 0)])])}>
                 <table className="w-full text-sm">
                   <thead className="text-left text-xs text-ink/50"><tr><th className="py-1">Channel</th><th>Bills</th><th className="text-right">Sales</th><th className="text-right">Commission</th><th className="text-right">You get</th></tr></thead>
@@ -136,7 +150,9 @@ export default function ReportsPage() {
             </>
           )}
 
-          {tab === "profit" && <ProfitTab bills={bills} items={items} fd={fd} />}
+          {tab === "profit" && <ProfitTab bills={bills} items={items} expenses={data.data?.expenses ?? []} fd={fd} />}
+          {tab === "expenses" && <ExpensesTab rows={data.data?.expenses ?? []} fd={fd} onChange={data.reload} />}
+          {tab === "payouts" && <PayoutsTab bills={bills} range={range} />}
         </div>
       )}
     </div>
@@ -185,10 +201,23 @@ function GstTab({ bills, fd, state }: { bills: Parameters<typeof R.gstByRate>[0]
   );
 }
 
-function ProfitTab({ bills, items, fd }: { bills: Parameters<typeof R.profit>[0]; items: Parameters<typeof R.profit>[1]; fd: string }) {
-  const p = R.profit(bills, items);
+function ProfitTab({ bills, items, expenses, fd }: { bills: Parameters<typeof R.profit>[0]; items: Parameters<typeof R.profit>[1]; expenses: Expense[]; fd: string }) {
+  const p = R.pnl(bills, items, expenses);
   return (
     <>
+      <Section title="Profit & loss" onCsv={() => downloadCsv(`pnl_${fd}`, [["Line", "Amount"], ["Sales (before tax, after discounts)", p.revenue], ["Cost of items sold", -p.cogs], ["Gross profit", p.gross], ["Channel commission", -p.commission], ...p.byCat.map((c) => [`Expense: ${c.label}`, -c.amount]), ["Net profit", p.net]])}>
+        <table className="w-full text-sm" data-testid="pnl">
+          <tbody className="tabular-nums">
+            <PnlRow label="Sales (before tax, after discounts)" value={p.revenue} />
+            <PnlRow label="Cost of items sold" value={-p.cogs} />
+            <PnlRow label="Gross profit" value={p.gross} strong />
+            {p.commission > 0 && <PnlRow label="Swiggy / Zomato / channel commission" value={-p.commission} />}
+            {p.byCat.map((c) => <PnlRow key={c.label} label={c.label} value={-c.amount} />)}
+            <PnlRow label={`Net profit (${p.netMargin}% of sales)`} value={p.net} strong big />
+          </tbody>
+        </table>
+        {!expenses.length && <p className="mt-2 text-xs text-ink/50">Add rent, salaries, gas and other costs in the Expenses tab to see your real profit.</p>}
+      </Section>
       <div className="grid gap-3 sm:grid-cols-3">
         <StatCard label="Sales (before tax)" value={inr(p.revenue)} icon={<IndianRupee className="size-5" />} />
         <StatCard label="Cost of items" value={inr(p.cogs)} icon={<Receipt className="size-5" />} tone="ink" />
@@ -266,5 +295,161 @@ function List({ rows, empty }: { rows: string[][]; empty: string }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+const MONEY_KIND: Record<string, string> = { wallet_topup: "Wallet top-ups", wallet_refund: "Wallet refunds", gift_card: "Gift cards sold", membership: "Memberships sold" };
+
+function PnlRow({ label, value, strong, big }: { label: string; value: number; strong?: boolean; big?: boolean }) {
+  return (
+    <tr className={cn("border-t border-ink/5 first:border-0", strong && "font-bold", big && "text-base")}>
+      <td className="py-1.5">{label}</td>
+      <td className={cn("text-right", value < 0 ? "text-ink/70" : big ? (value >= 0 ? "text-emerald-700" : "text-red-600") : "")}>{value < 0 ? `−${inr(-value)}` : inr(value)}</td>
+    </tr>
+  );
+}
+
+function ExpensesTab({ rows, fd, onChange }: { rows: Expense[]; fd: string; onChange: () => void }) {
+  const { store, access } = useStore();
+  const today = new Date();
+  const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const [edit, setEdit] = useState<Partial<Expense> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const total = rows.reduce((a, e) => a + e.amount, 0);
+  const byCat = Object.values(rows.reduce<Record<string, R.Sum>>((a, e) => { const k = e.category; a[k] = a[k] ?? { key: k, label: k, count: 0, qty: 0, amount: 0 }; a[k].count++; a[k].amount += e.amount; return a; }, {})).sort((a, b) => b.amount - a.amount);
+  async function save() {
+    if (!edit) return;
+    setBusy(true);
+    try {
+      await saveExpense({ ...edit, store_id: store.id, amount: Number(edit.amount) });
+      toast.success("Expense saved");
+      setEdit(null);
+      onChange();
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-ink/55">Rent, salaries, gas, supplies and petty cash. They come off your profit in “Profit &amp; loss”. Total: <b>{inr(total)}</b></p>
+        <div className="flex gap-2">
+          <Button size="sm" variant="secondary" disabled={!rows.length} onClick={() => downloadCsv(`expenses_${fd}`, [["Day", "Category", "Amount", "Paid by", "Note", "Added by"], ...rows.map((e) => [e.day, e.category, e.amount, e.mode, e.note, e.staff_name])])}><Download className="size-4" /> CSV</Button>
+          <Button size="sm" onClick={() => setEdit({ day: iso, category: "Groceries & supplies", mode: "cash", note: "" })} data-testid="expense-add"><Plus className="size-4" /> Add expense</Button>
+        </div>
+      </div>
+      {rows.length === 0 ? <EmptyState icon={<Wallet className="size-6" />} title="No expenses in this period" text="Add what you spend to see your real profit." /> : (
+        <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+          <Section title="Expenses">
+            <table className="w-full text-sm" data-testid="expense-table">
+              <tbody>
+                {rows.map((e) => (
+                  <tr key={e.id} className="border-t border-ink/5 first:border-0">
+                    <td className="py-1.5 pr-2 text-ink/55">{new Date(e.day + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</td>
+                    <td className="py-1.5 pr-2"><button className="text-left" onClick={() => setEdit(e)}><b>{e.category}</b>{e.note && <span className="text-ink/50"> · {e.note}</span>}</button></td>
+                    <td className="py-1.5 pr-2 text-xs text-ink/45">{e.mode}{e.staff_name ? ` · ${e.staff_name}` : ""}</td>
+                    <td className="py-1.5 text-right font-semibold tabular-nums">{inr(e.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Section>
+          <Section title="By category"><SumTable rows={byCat} cols={["Category", "Entries", "Amount"]} /></Section>
+        </div>
+      )}
+      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? "Expense" : "Add expense"}>
+        {edit && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Day"><Input type="date" value={edit.day ?? iso} onChange={(e) => setEdit({ ...edit, day: e.target.value })} /></Field>
+              <Field label="Amount ₹"><Input type="number" inputMode="decimal" autoFocus value={edit.amount ?? ""} onChange={(e) => setEdit({ ...edit, amount: e.target.value as unknown as number })} data-testid="expense-amount" /></Field>
+              <Field label="Category">
+                <Select value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })}>
+                  {[...new Set([...EXPENSE_CATS, edit.category ?? "Other"])].map((c) => <option key={c} value={c}>{c}</option>)}
+                </Select>
+              </Field>
+              <Field label="Paid by">
+                <Select value={edit.mode} onChange={(e) => setEdit({ ...edit, mode: e.target.value })}>
+                  <option value="cash">Cash (from drawer)</option><option value="upi">UPI</option><option value="card">Card</option><option value="bank">Bank transfer</option>
+                </Select>
+              </Field>
+            </div>
+            <Field label="Note"><Input placeholder="e.g. 2 cylinders" value={edit.note ?? ""} onChange={(e) => setEdit({ ...edit, note: e.target.value })} /></Field>
+            <div className="flex gap-2">
+              <Button className="flex-1" loading={busy} onClick={save} data-testid="expense-save">Save</Button>
+              {edit.id && (access.role === "owner" || access.perms.includes("reports")) && <Button variant="danger" onClick={async () => { if (!confirm("Delete this expense?")) return; try { await deleteExpense(edit.id!); setEdit(null); onChange(); } catch (e) { toast.error(errMsg(e)); } }}><Trash2 className="size-4" /></Button>}
+            </div>
+          </div>
+        )}
+      </Modal>
+    </>
+  );
+}
+
+function PayoutsTab({ bills, range }: { bills: Invoice[]; range: Range }) {
+  const { store } = useStore();
+  const channels = (settingsOf(store).sources ?? []).map((x) => x.name);
+  const [channel, setChannel] = useState(channels[0] ?? "Swiggy");
+  const [file, setFile] = useState<{ name: string; head: string[]; rows: string[][] } | null>(null);
+  const [col, setCol] = useState({ ref: -1, amount: -1 });
+  const refs = useAsync(() => orderRefs(store.id, range.from, range.to).catch(() => ({})), [store.id, range.from.getTime(), range.to.getTime()]);
+  const res = useMemo(() => (file && col.ref >= 0 && col.amount >= 0 ? R.matchPayouts(file.rows, col, bills, channel, refs.data ?? {}) : null), [file, col, bills, channel, refs.data]);
+  async function pick(f: File | undefined) {
+    if (!f) return;
+    const all = R.parseCsv(await f.text());
+    // Payout files often have a few title lines: the header is the first row with an order-id column.
+    const hi = Math.max(0, all.findIndex((r) => R.guessPayoutColumns(r).ref >= 0));
+    const head = all[hi] ?? [];
+    setFile({ name: f.name, head, rows: all.slice(hi + 1) });
+    setCol(R.guessPayoutColumns(head));
+  }
+  const pickCol = (k: "ref" | "amount") => (
+    <Select className="h-9" value={col[k]} onChange={(e) => setCol({ ...col, [k]: Number(e.target.value) })}>
+      <option value={-1}>Choose column…</option>
+      {file?.head.map((h, i) => <option key={i} value={i}>{h || `Column ${i + 1}`}</option>)}
+    </Select>
+  );
+  return (
+    <>
+      <Section title="Check an aggregator payout">
+        <p className="mb-3 text-sm text-ink/55">Download the payout / settlement report (CSV) from the Swiggy or Zomato partner app for these dates and upload it. We match each order to your bills and show what is missing or paid short. Excel file? Save it as CSV first.</p>
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label="Channel">
+            <Select className="h-9 w-40" value={channel} onChange={(e) => setChannel(e.target.value)}>
+              {[...new Set([...channels, "Swiggy", "Zomato"])].map((c) => <option key={c} value={c}>{c}</option>)}
+            </Select>
+          </Field>
+          <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-ink/10 px-3 text-sm font-semibold hover:bg-mist" data-testid="payout-upload">
+            <Upload className="size-4" /> {file ? file.name : "Upload payout CSV"}
+            <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+          {file && <Field label="Order id column">{pickCol("ref")}</Field>}
+          {file && <Field label="Payout amount column">{pickCol("amount")}</Field>}
+        </div>
+      </Section>
+      {res && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <StatCard label="You should get" value={inr(res.expected)} icon={<IndianRupee className="size-5" />} trend={`${res.matched.length + res.missing.length} ${channel} bills`} />
+            <StatCard label="Paid in file" value={inr(res.paid)} icon={<Wallet className="size-5" />} tone="purple" trend={`${res.matched.length} matched`} />
+            <StatCard label="Difference" value={inr(res.paid - res.expected)} icon={<Receipt className="size-5" />} tone={res.paid - res.expected < -1 ? "ink" : "green"} trend={`${res.short.length} paid short · ${res.missing.length} not in file`} />
+          </div>
+          <Section title="Paid less than expected" onCsv={() => downloadCsv(`payout_check_${channel}`, [["Order id", "Bill", "Expected", "Paid", "Difference"], ...[...res.matched, ...res.missing, ...res.unknown].map((m) => [m.ref, m.bill ?? "", m.expected, m.paid, m.diff])])}>
+            <List rows={res.short.map((m) => [m.ref, `Bill #${m.bill}`, `expected ${inr(m.expected)} · paid ${inr(m.paid)}`, inr(m.diff)])} empty="Nothing paid short 🎉" />
+          </Section>
+          <Section title="Bills not in the payout file">
+            <List rows={res.missing.map((m) => [`Bill #${m.bill}`, "", "", inr(m.expected)])} empty="Every bill is in the file" />
+          </Section>
+          {res.unknown.length > 0 && (
+            <Section title="Orders in the file we can't find">
+              <List rows={res.unknown.map((m) => [m.ref, "", "", inr(m.paid)])} empty="" />
+              <p className="mt-2 text-xs text-ink/50">Bill these orders with the {channel} channel and put their order id in the bill note (or bring them in through the API) so they match next time.</p>
+            </Section>
+          )}
+        </>
+      )}
+    </>
   );
 }
